@@ -20,8 +20,8 @@ const mono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "SyncExpress · Arsenal Express",
-  description: "Clipes + narração → timeline sincronizada, pronta pro CapCut.",
+  title: "Arsenal Express | Edição de vídeos e agendamento no TikTok",
+  description: "Sincronize cenas com a narração e agende seus vídeos no TikTok. Compare os planos Básico e Pro do Arsenal Express, a partir de R$ 29,90 por mês.",
   icons: {
     icon: [
       { url: '/favicon.svg', type: 'image/svg+xml' },

@@ -1,7 +1,7 @@
 import { cn } from '@/lib/utils'
 
 /**
- * SyncExpress mark: pink clip bars (top) snapping onto cyan narration bars (bottom),
+ * Arsenal Express mark: pink clip bars (top) snapping onto cyan narration bars (bottom),
  * on the brand black — the two TikTok colors literally "in sync".
  * `animated` plays the "sync snap" once — the brand's signature motion.
  */
@@ -38,16 +38,14 @@ export function LogoMark({ className, animated = false }: { className?: string; 
   )
 }
 
-export function Logo({ className, animated, subtitle = true }: { className?: string; animated?: boolean; subtitle?: boolean }) {
+export function Logo({ className, animated }: { className?: string; animated?: boolean }) {
   return (
     <span className={cn('inline-flex items-center gap-2.5', className)}>
       <LogoMark animated={animated} />
       <span className="leading-none">
         <span className="font-display text-lg font-extrabold tracking-tight">
-          <span className="tiktok-split-sm">Sync</span>
-          <span className="text-express">Express</span>
+          Arsenal <span className="text-express">Express</span>
         </span>
-        {subtitle && <span className="eyebrow mt-1 block !text-[9px]">by Arsenal Express</span>}
       </span>
     </span>
   )

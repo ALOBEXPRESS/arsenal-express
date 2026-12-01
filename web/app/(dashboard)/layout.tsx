@@ -33,7 +33,7 @@ export default async function DashboardLayout({
       <header className="border-b border-border bg-surface-1/80 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-3">
           <Link href="/" aria-label="Arsenal Express — início">
-            <Logo subtitle={false} />
+            <Logo />
           </Link>
           <div className="flex items-center gap-4">
             <Link href="/settings/api-keys" className="rounded-md px-3 py-2 text-sm text-muted-foreground hover:text-foreground">Chaves de API</Link>
