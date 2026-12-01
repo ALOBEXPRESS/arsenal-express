@@ -44,7 +44,7 @@ export function RequestAccessForm({ planId }: { planId?: PlanId }) {
   const field = 'mt-1 block w-full rounded-md border border-border bg-input px-3 py-2'
   return (
     <main className="space-y-6">
-      <h1 className="text-2xl font-bold">{plan ? `Solicitar assinatura · Plano ${plan.name}` : 'Solicitar acesso'}</h1>
+      <h1 className="text-2xl font-bold">{plan ? `Solicitar acesso · Plano ${plan.name}` : 'Solicitar acesso'}</h1>
       {plan && <p className="panel flex items-center justify-between gap-3 p-4">
         <strong>R$ {plan.price}/mês</strong><Link className="text-sm text-primary" href="/#planos">Trocar plano</Link>
       </p>}
