@@ -400,6 +400,21 @@ function InspectorSingle({ projectId, scenes, assets, narrationTrack, tracks, on
             />
           </Group>
 
+          <Group title="Degradê">
+            <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={!!scene.metadata?.gradient?.enabled} onChange={e=>setMeta({gradient:{...scene.metadata?.gradient,enabled:e.target.checked}})}/>Ativar degradê</label>
+            {scene.metadata?.gradient?.enabled&&<div className="space-y-3">
+              <label className="block text-xs">Cor<input type="color" value={scene.metadata?.gradient?.color||'#000000'} onChange={e=>setMeta({gradient:{...scene.metadata?.gradient,color:e.target.value}})} className="mt-1 h-8 w-full rounded border border-border"/></label>
+              <label className="block text-xs">Direção<select className="mt-1 w-full rounded border border-border bg-surface-0 p-1.5" value={scene.metadata?.gradient?.direction||'bottom'} onChange={e=>setMeta({gradient:{...scene.metadata?.gradient,direction:e.target.value}})}><option value="bottom">Para baixo</option><option value="top">Para cima</option><option value="left">Para a esquerda</option><option value="right">Para a direita</option></select></label>
+              <PropSlider label="Intensidade" value={scene.metadata?.gradient?.intensity??.6} min={0} max={1} step={.01} format={pct} onChange={v=>setMeta({gradient:{...scene.metadata?.gradient,intensity:v}})}/>
+            </div>}
+          </Group>
+          <Group title="Vinheta">
+            <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={!!scene.metadata?.vignette?.enabled} onChange={e=>setMeta({vignette:{...scene.metadata?.vignette,enabled:e.target.checked}})}/>Escurecer bordas</label>
+            {scene.metadata?.vignette?.enabled&&<div className="space-y-3">
+              <PropSlider label="Intensidade" value={scene.metadata?.vignette?.intensity??.5} min={0} max={1} step={.01} format={pct} onChange={v=>setMeta({vignette:{...scene.metadata?.vignette,intensity:v}})}/>
+              <PropSlider label="Área central preservada" value={scene.metadata?.vignette?.softness??.5} min={0} max={1} step={.01} format={pct} onChange={v=>setMeta({vignette:{...scene.metadata?.vignette,softness:v}})}/>
+            </div>}
+          </Group>
           <Group title="Animação">
             <div role="radiogroup" aria-label="Animação do clipe" className="grid grid-cols-2 gap-1.5">
               <Chip selected={animation === 'none'} onClick={() => editScene(scene.id, { animation_type: 'none' })}>
@@ -571,6 +586,11 @@ function InspectorSingle({ projectId, scenes, assets, narrationTrack, tracks, on
                     </select>
                   </div>
 
+                  <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={!o.text_style?.border_enabled} onChange={e=>set({text_style:{...o.text_style,border_enabled:!e.target.checked}})}/>Sem borda</label>
+                  {o.text_style?.border_enabled&&<div className="space-y-2 rounded-md border border-border p-2">
+                    <label className="block text-xs">Cor da borda<input type="color" value={o.text_style?.border_color||'#000000'} onChange={e=>set({text_style:{...o.text_style,border_color:e.target.value}})} className="mt-1 h-8 w-full rounded border border-border"/></label>
+                    <PropSlider label="Espessura da borda" value={o.text_style?.border_width??1} min={.5} max={6} step={.5} format={v=>`${v}px`} onChange={v=>set({text_style:{...o.text_style,border_width:v}})}/>
+                  </div>}
                   <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={o.text_style?.background_opacity===0} onChange={e=>set({text_style:{...o.text_style,background_opacity:e.target.checked?0:1}})} />Sem Fundo</label>
                   <div className="grid grid-cols-2 gap-2">
                     <div className="space-y-1">

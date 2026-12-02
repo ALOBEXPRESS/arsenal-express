@@ -1,4 +1,5 @@
 'use client'
+import {sceneEffectsBackground} from '@/lib/sceneEffects'
 
 import { isConfirmOpen } from '@/components/ui/confirm'
 
@@ -656,6 +657,7 @@ export function VideoPreview({
                     />
                   )}
                 </div>
+                <div aria-hidden className="pointer-events-none absolute inset-0" style={{background:sceneEffectsBackground(item?.scene.metadata)}}/>
               </div>
             )
           })}
@@ -671,7 +673,7 @@ export function VideoPreview({
           {/* Overlay layers (Sobreposição) — text bars on top */}
           {overlays.map((o, i) => {
             // Text overlay bars (no asset needed)
-            if (o.kind === 'text' && o.auto_caption) return <div key={o.id} ref={el=>{if(el)overlayEls.current.set(o.id,el);else overlayEls.current.delete(o.id)}} className="absolute left-[5%] w-[90%] cursor-pointer text-center" style={{top:`${50-o.y*50}%`,left:`${5+o.x*50}%`,zIndex:100+i,opacity:o.opacity,visibility:time>=o.start&&time<o.start+o.duration?'visible':'hidden',fontSize:Math.max(10,stage.h*(o.text_style?.font_size??48)/1920),fontFamily:o.text_style?.font_family||'Arial',fontWeight:o.text_style?.font_weight||'bold',color:o.text_style?.color||'#fff',textShadow:'0 2px 3px #000, 1px 0 2px #000'}} onClick={e=>{if((e.target as HTMLElement).closest('[data-caption-text]')){e.stopPropagation();onSelectOverlay?.(o.id)}}}><span data-caption-text className="rounded px-2 py-1" style={{boxDecorationBreak:'clone',backgroundColor:o.text_style?.background_opacity===0?'transparent':'rgba(0,0,0,0.65)'}}>{o.text_content}</span></div>
+            if (o.kind === 'text' && o.auto_caption) return <div key={o.id} ref={el=>{if(el)overlayEls.current.set(o.id,el);else overlayEls.current.delete(o.id)}} className="absolute left-[5%] w-[90%] cursor-pointer text-center" style={{top:`${50-o.y*50}%`,left:`${5+o.x*50}%`,zIndex:100+i,opacity:o.opacity,visibility:time>=o.start&&time<o.start+o.duration?'visible':'hidden',fontSize:Math.max(10,stage.h*(o.text_style?.font_size??48)/1920),fontFamily:o.text_style?.font_family||'Arial',fontWeight:o.text_style?.font_weight||'bold',color:o.text_style?.color||'#fff',textShadow:'none',WebkitTextStroke:o.text_style?.border_enabled?`${(o.text_style.border_width??1)*Math.max(.5,stage.h/1920)}px ${o.text_style.border_color||'#000000'}`:'0px',paintOrder:'stroke fill'}} onClick={e=>{if((e.target as HTMLElement).closest('[data-caption-text]')){e.stopPropagation();onSelectOverlay?.(o.id)}}}><span data-caption-text className="rounded px-2 py-1" style={{boxDecorationBreak:'clone',backgroundColor:o.text_style?.background_opacity===0?'transparent':'rgba(0,0,0,0.65)'}}>{o.text_content}</span></div>
             if (o.kind === 'text') {
               const barHeight = overlayBarHeight > 0 
                 ? overlayBarHeight 
@@ -715,6 +717,9 @@ export function VideoPreview({
                     style={{
                       fontFamily: o.text_style?.font_family || 'Arial',
                       fontSize: `${actualFontSize}px`,
+                      WebkitTextStroke: o.text_style?.border_enabled ? `${o.text_style.border_width??1}px ${o.text_style.border_color||'#000000'}` : '0px',
+                      paintOrder: 'stroke fill',
+                      textShadow: 'none',
                       fontWeight: o.text_style?.font_weight || 'bold',
                       color: o.text_style?.color || '#FFFFFF',
                       textAlign: o.text_style?.alignment || 'center',
@@ -731,7 +736,7 @@ export function VideoPreview({
                   >
                     {o.text_content || 'TEXTO'}
                   </span>
-                  {selected && <span className="pointer-events-none absolute inset-0 outline outline-2 outline-offset-0 outline-brand-cyan" aria-hidden />}
+
                 </div>
               )
             }
