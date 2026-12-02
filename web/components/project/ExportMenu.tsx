@@ -1,4 +1,5 @@
 'use client'
+import { pitchPreservedClip } from '@/lib/audio/preservePitch'
 import {sceneMixVolume} from '@/lib/narrationMix'
 
 import { useRef, useState } from 'react'
@@ -91,7 +92,8 @@ export function ExportMenu({ projectTitle, timelines, activeSubId, settings, ext
           if (!buffer) continue // Videos without an audio track are valid.
           const source = audioCtx.createBufferSource()
           source.buffer = buffer
-          source.playbackRate.value = scene.rate || 1
+          const prepared = await pitchPreservedClip(audioCtx, buffer, scene.trim || 0, scene.duration, scene.rate || 1)
+          source.buffer = prepared.buffer
           const gain = audioCtx.createGain()
           const explicitVolume = scene.scene.metadata?.volume
           const voiceIntervals = scene.scene.metadata?.voice_mute_intervals as { start: number; end: number }[] | undefined
@@ -104,7 +106,7 @@ export function ExportMenu({ projectTitle, timelines, activeSubId, settings, ext
           }
           source.connect(gain).connect(audioCtx.destination)
           const offset = scene.trim || 0
-          if (offset < buffer.duration) { source.start(scene.start, offset, Math.min(scene.duration * source.playbackRate.value, buffer.duration - offset)); audioCount++ }
+          if (offset < buffer.duration) { source.start(scene.start, prepared.offset, prepared.duration); audioCount++ }
         } catch (err) { throw err }
       }
       for (const { clip, asset } of chosen.audioClips || []) {

@@ -1,3 +1,4 @@
+import { pitchPreservedClip } from '@/lib/audio/preservePitch'
 import { sceneMixVolume } from '@/lib/narrationMix'
 import { duckingRanges, scheduleMusicGain } from '@/lib/audio/ducking'
 /**
@@ -639,10 +640,8 @@ async function mixAndAddAudio(
       const buffer = await load(sceneAudio)
       if (!buffer) continue
       const source = audioCtx.createBufferSource()
-      source.buffer = buffer
-      
-      // Apply speed/rate
-      source.playbackRate.value = scene.rate || 1
+      const prepared = await pitchPreservedClip(audioCtx, buffer, scene.trim || 0, scene.duration, scene.rate || 1)
+      source.buffer = prepared.buffer
       
       // Connect to destination
       const gain = audioCtx.createGain()
@@ -653,7 +652,7 @@ async function mixAndAddAudio(
       }
       source.connect(gain).connect(audioCtx.destination)
       const offset = scene.trim || 0
-      if (offset < buffer.duration) { source.start(scene.start, offset, Math.min(scene.duration * source.playbackRate.value, buffer.duration - offset)) }
+      if (offset < buffer.duration) { source.start(scene.start, prepared.offset, prepared.duration) }
     } catch (err) {
       throw err
     }
