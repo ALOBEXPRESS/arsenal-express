@@ -1,4 +1,5 @@
 'use client'
+import {sceneFilterCss} from '@/lib/sceneFilters'
 import {sceneEffectsBackground} from '@/lib/sceneEffects'
 
 import { isConfirmOpen } from '@/components/ui/confirm'
@@ -637,7 +638,7 @@ export function VideoPreview({
                 style={{ opacity, zIndex: isCurrent ? 2 : 1, transform: extra !== 1 ? `scale(${extra.toFixed(4)})` : undefined }}
               >
                 {/* host: clip animation written every frame by the master clock */}
-                <div ref={hostRefs[slot]} data-scene={k ?? ''} data-anim-host className="absolute inset-0 will-change-transform">
+                <div ref={hostRefs[slot]} data-scene={k ?? ''} data-anim-host className="absolute inset-0 will-change-transform" style={{filter:sceneFilterCss(item?.scene.metadata,stage.h)}}>
                   {still ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={still.url} alt={still.filename} className={cn("absolute inset-0 h-full w-full", format === 'auto' ? 'object-contain' : 'object-cover')} />

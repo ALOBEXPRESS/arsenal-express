@@ -1,4 +1,6 @@
 'use client'
+import {SCENE_FILTERS} from '@/lib/sceneFilters'
+
 
 // Right-hand properties panel (CapCut-style): edits the clip selected on the timeline.
 // Every change shows up in the preview immediately and is exported to CapCut.
@@ -400,6 +402,10 @@ function InspectorSingle({ projectId, scenes, assets, narrationTrack, tracks, on
             />
           </Group>
 
+          <Group title="Filtros">
+            <div className="grid grid-cols-2 gap-2">{SCENE_FILTERS.map(filter=><button type="button" key={filter.id} title={filter.description} aria-pressed={(scene.metadata?.scene_filter?.id||'none')===filter.id} onClick={()=>setMeta({scene_filter:{id:filter.id,intensity:scene.metadata?.scene_filter?.intensity??1}})} className={`rounded-md border px-2 py-2 text-xs transition-colors ${(scene.metadata?.scene_filter?.id||'none')===filter.id?'border-primary bg-primary/10 text-primary':'border-border bg-surface-0 text-muted-foreground hover:text-foreground'}`}>{filter.name}</button>)}</div>
+            {scene.metadata?.scene_filter?.id&&scene.metadata.scene_filter.id!=='none'&&<PropSlider label="Intensidade do filtro" value={scene.metadata.scene_filter.intensity??1} min={0} max={1} step={.01} format={pct} onChange={v=>setMeta({scene_filter:{...scene.metadata.scene_filter,intensity:v}})}/>}
+          </Group>
           <Group title="Degradê">
             <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={!!scene.metadata?.gradient?.enabled} onChange={e=>setMeta({gradient:{...scene.metadata?.gradient,enabled:e.target.checked}})}/>Ativar degradê</label>
             {scene.metadata?.gradient?.enabled&&<div className="space-y-3">

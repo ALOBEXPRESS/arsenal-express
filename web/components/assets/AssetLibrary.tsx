@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { AudioLines, Clapperboard, Image as ImageIcon, Upload, Package, X, Trash2 } from 'lucide-react'
 import { useAssets, useUploadAsset, useDeleteAsset, useBatchRegenerateThumbnails } from '@/lib/hooks/useAssets'
 import { AssetCard } from './AssetCard'
@@ -35,6 +35,10 @@ const UPLOAD_COPY: Record<AssetType, { title: string; text: string }> = {
 }
 
 export function AssetLibrary({ projectId, sequenceId, referencedAssetIds, onSelectAsset, onNarrationAsset, onArchive }: AssetLibraryProps) {
+  const [fileDrag,setFileDrag]=useState(false)
+  const [importing,setImporting]=useState(false)
+  const dropController=useRef<AbortController|null>(null)
+  useEffect(()=>()=>dropController.current?.abort(),[projectId,sequenceId])
   const cache = useQueryClient()
   const insertScene = useInsertScene()
   const deleteEmptyScenes = useDeleteEmptyScenes()
@@ -76,8 +80,37 @@ export function AssetLibrary({ projectId, sequenceId, referencedAssetIds, onSele
     { type: 'asset', label: 'Assets', icon: <Package className="h-4 w-4" /> },
   ]
 
+  const importDroppedFiles=async(files:File[])=>{
+    if(dropController.current&&!dropController.current.signal.aborted){toast.info('Aguarde a importação atual terminar.');return}
+    const controller=new AbortController();dropController.current=controller;setImporting(true)
+    const types:Record<string,[AssetType,string]>={mp4:['video','video/mp4'],webm:['video','video/webm'],mov:['video','video/quicktime'],m4v:['video','video/mp4'],mp3:['audio','audio/mpeg'],wav:['audio','audio/wav'],m4a:['audio','audio/mp4'],aac:['audio','audio/aac'],ogg:['audio','audio/ogg'],flac:['audio','audio/flac'],jpg:['image','image/jpeg'],jpeg:['image','image/jpeg'],png:['image','image/png'],webp:['image','image/webp'],gif:['image','image/gif'],avif:['image','image/avif']}
+    const toastId=toast.loading('Importando mídias…');let imported=0
+    try{
+      for(const original of files){
+        if(controller.signal.aborted)return
+        const inferred=types[original.name.split('.').pop()?.toLowerCase()||'']
+        const type:AssetType|undefined=original.type.startsWith('video/')?'video':original.type.startsWith('audio/')?'audio':original.type.startsWith('image/')?'image':inferred?.[0]
+        if(!type){toast.error(`Formato não suportado: ${original.name}`);continue}
+        if(original.size>(type==='image'?10:50)*1024*1024){toast.error(`Arquivo muito grande: ${original.name}`);continue}
+        const file=original.type?original:new File([original],original.name,{type:inferred?.[1]||'',lastModified:original.lastModified})
+        toast.loading(`Importando ${imported+1}/${files.length}: ${file.name}`,{id:toastId})
+        try{
+          const asset=await uploadAsset.mutateAsync({project_id:projectId,type,file,signal:controller.signal,sequenceId})
+          if(controller.signal.aborted)return
+          imported++
+          if(type==='audio'&&isNarrationFilename(file.name)){
+            const duration=asset.duration??(asset as Asset&{duration_seconds?:number}).duration_seconds
+            if(duration&&duration>0)onNarrationAsset?.({...asset,type:'audio',duration,is_narration:true})
+          }
+        }catch(error){if(controller.signal.aborted)return;toast.error(`Falha ao importar ${file.name}`,{description:error instanceof Error?error.message:undefined})}
+      }
+      if(!controller.signal.aborted){setActiveTab('all');if(imported)toast.success(`${imported} mídia(s) importada(s)`);else toast.dismiss(toastId)}
+    }finally{toast.dismiss(toastId);if(dropController.current===controller){dropController.current=null;if(!controller.signal.aborted)setImporting(false)}}
+  }
   return (
-    <div className="flex h-full flex-col">
+    <div className={cn('relative flex h-full flex-col',fileDrag&&'ring-2 ring-inset ring-brand-cyan')} onDragOver={event=>{if(!Array.from(event.dataTransfer.types).includes('Files'))return;event.preventDefault();event.stopPropagation();event.dataTransfer.dropEffect='copy';setFileDrag(true)}} onDragLeave={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node|null))setFileDrag(false)}} onDrop={event=>{if(!Array.from(event.dataTransfer.types).includes('Files'))return;event.preventDefault();event.stopPropagation();setFileDrag(false);void importDroppedFiles(Array.from(event.dataTransfer.files))}}>
+      {fileDrag&&<div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-surface-0/90 p-5 text-center text-sm font-medium text-brand-cyan">Solte vídeos, áudios ou imagens para importar</div>}
+      {importing&&<p role="status" className="border-b border-border px-3 py-2 text-xs text-primary">Importando mídias…</p>}
       <div className="space-y-3 border-b border-border p-3">
         <div className="flex items-center justify-between">
           <h2 className="font-display text-[15px] font-bold">Mídias</h2>

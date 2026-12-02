@@ -1,3 +1,4 @@
+import {sceneFilterCss} from '@/lib/sceneFilters'
 import {drawSceneEffects} from '@/lib/sceneEffects'
 import { pitchPreservedClip } from '@/lib/audio/preservePitch'
 import { sceneMixVolume } from '@/lib/narrationMix'
@@ -431,6 +432,7 @@ async function renderFrame(
   ctx.translate(transform.x + (transform.width * transform.scale) / 2, transform.y + (transform.height * transform.scale) / 2)
   if (transform.rotation) ctx.rotate((transform.rotation * Math.PI) / 180)
   ctx.scale(transform.scale, transform.scale)
+  ctx.filter = sceneFilterCss(scene.scene.metadata, height)
   ctx.drawImage(drawingMedia, -transform.width / 2, -transform.height / 2, transform.width, transform.height)
   ctx.restore()
 
