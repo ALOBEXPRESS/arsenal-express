@@ -230,6 +230,20 @@ export function useTracks(projectId: string, subId: string) {
 
   return {
     flush,
+    prepareArchive: async (name: string, index: number) => {
+      await flush()
+      const list = read()
+      const activeIndex = Math.max(0, list.findIndex(s => s.id === subId))
+      const targetIndex = activeIndex + index
+      while (list.length <= targetIndex) {
+        list.push({ ...emptySub(newClipId(), list.length), source_settings: sub.source_settings })
+      }
+      const target = list[targetIndex]
+      if (targetIndex >= subprojects.length) target.name = name.replace(/\.(zip|rar)$/i, '')
+      await patchProjectConfig(projectId, { subprojects: list })
+      queryClient.setQueryData<Project>(['project', projectId], old => old ? { ...old, settings: { ...old.settings, subprojects: list } } : old)
+      return target.id
+    },
     saveAutomaticCaptions: (clips: OverlayClip[]) => saveSequenceEdit(s => ({ overlays: [...s.overlays.filter(o => !o.auto_caption), ...clips] })),
     saveGeneratedNarration: (clips: Subproject['narration_track']) => saveSequenceEdit(() => ({ narration_track: clips })),
     applyAssemblyBars,

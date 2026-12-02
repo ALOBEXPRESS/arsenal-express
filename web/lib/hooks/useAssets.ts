@@ -3,7 +3,7 @@ import { generateVideoThumbnail } from '@/lib/media/videoThumbnail'
 import { mediaUrl, downloadMedia, deleteMedia } from '@/lib/storage/media'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { createClient } from '@/lib/supabase/client'
-import type { Asset, UploadAssetInput } from '@/types/project'
+import type { Asset, Scene, UploadAssetInput } from '@/types/project'
 
 const supabase = createClient()
 
@@ -155,8 +155,21 @@ export function useDeleteAsset() {
     mutationFn: async (asset: Asset) => {
       await deleteMedia(asset.id)
     },
-    onSuccess: (_, asset) => {
-      queryClient.invalidateQueries({ queryKey: ['assets'] })
+    onSuccess: async (_, asset) => {
+      await queryClient.cancelQueries({ queryKey: ['assets'] })
+      await queryClient.cancelQueries({ queryKey: ['scenes'] })
+      queryClient.setQueriesData<Asset[]>({ queryKey: ['assets'] }, old => old?.filter(item => item.id !== asset.id))
+      queryClient.setQueriesData<Scene[]>({ queryKey: ['scenes'] }, old => old?.map(scene => ({
+        ...scene,
+        video_asset_id: scene.video_asset_id === asset.id ? null : scene.video_asset_id,
+        image_asset_id: scene.image_asset_id === asset.id ? null : scene.image_asset_id,
+        audio_asset_id: scene.audio_asset_id === asset.id ? null : scene.audio_asset_id,
+      })))
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['assets'] }),
+        queryClient.invalidateQueries({ queryKey: ['scenes'] }),
+        queryClient.invalidateQueries({ queryKey: ['storage'] }),
+      ])
     },
   })
 }

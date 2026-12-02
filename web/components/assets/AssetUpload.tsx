@@ -8,7 +8,8 @@ import type { AssetType } from '@/types/project'
 interface AssetUploadProps {
   projectId: string
   type: AssetType
-  onUpload: (file: File, signal?: AbortSignal) => Promise<void>
+  onUpload: (file: File, signal?: AbortSignal, sequenceId?: string) => Promise<void>
+  onArchive?: (name: string, index: number) => Promise<string>
   /** Called once after the whole batch finishes */
   onComplete?: () => void
 }
@@ -27,7 +28,7 @@ const MAX_SIZES: Record<AssetType, number> = {
   asset: 50 * 1024 * 1024, // 50MB
 }
 
-export function AssetUpload({ projectId, type, onUpload, onComplete }: AssetUploadProps) {
+export function AssetUpload({ projectId, type, onUpload, onArchive, onComplete }: AssetUploadProps) {
   const controller = useRef<AbortController | null>(null)
   useEffect(() => () => controller.current?.abort(), [])
   const [uploading, setUploading] = useState(false)
@@ -43,24 +44,29 @@ export function AssetUpload({ projectId, type, onUpload, onComplete }: AssetUplo
       const maxMB = MAX_SIZES[type] / (1024 * 1024)
       
       setUploading(true)
-      const expanded: File[] = []
+      const expanded: { file: File; archive?: number }[] = []
+      const archives: string[] = []
       for (const file of Array.from(files)) {
         if (batch.signal.aborted) return
         if (type === 'video' && /\.(zip|rar)$/i.test(file.name)) {
-          try { expanded.push(...await extractVideoArchive(file)) }
+          try {
+            const clips = await extractVideoArchive(file)
+            const index = archives.push(file.name) - 1
+            expanded.push(...clips.map(file => ({ file, archive: index })))
+          }
           catch (error) { toast.error(`Não foi possível abrir ${file.name}`, { description: error instanceof Error ? error.message : String(error) }) }
-        } else expanded.push(file)
+        } else expanded.push({ file })
       }
       if (batch.signal.aborted) return
       // Validate all files first
-      const validFiles: File[] = []
+      const validFiles: typeof expanded = []
       const badType: string[] = []
       const tooBig: string[] = []
       for (let i = 0; i < expanded.length; i++) {
-        const file = expanded[i]
+        const { file } = expanded[i]
         if (!acceptTypes.some((t) => file.type.match(t))) badType.push(file.name)
         else if (file.size > MAX_SIZES[type]) tooBig.push(file.name)
-        else validFiles.push(file)
+        else validFiles.push(expanded[i])
       }
       if (badType.length) toast.error(`${badType.length} arquivo(s) com formato não suportado`, { description: badType.join('\n') })
       if (tooBig.length) toast.error(`${tooBig.length} arquivo(s) acima de ${maxMB}MB`, { description: tooBig.join('\n') })
@@ -71,13 +77,21 @@ export function AssetUpload({ projectId, type, onUpload, onComplete }: AssetUplo
       setUploadCount({ current: 0, total: validFiles.length })
       
       const failed: string[] = []
+      const targets = new Map<number, string>()
+      const failedArchives = new Set<number>()
       // Upload files sequentially to avoid overwhelming the server; one failure doesn't stop the batch
       for (let i = 0; i < validFiles.length; i++) {
         if (batch.signal.aborted) return
-        const file = validFiles[i]
+        const { file, archive } = validFiles[i]
         setUploadCount({ current: i + 1, total: validFiles.length })
         try {
-          await onUpload(file, batch.signal)
+          if (archive !== undefined && onArchive && !targets.has(archive) && !failedArchives.has(archive)) {
+            try { targets.set(archive, await onArchive(archives[archive], archive)) }
+            catch (error) { failedArchives.add(archive); throw error }
+          }
+          if (archive !== undefined && failedArchives.has(archive)) throw new Error('Não foi possível preparar a sequência deste arquivo.')
+          if (batch.signal.aborted) return
+          await onUpload(file, batch.signal, archive === undefined ? undefined : targets.get(archive))
         } catch (error) {
           if (batch.signal.aborted) return
           console.error(`Upload failed for ${file.name}:`, error)
@@ -102,7 +116,7 @@ export function AssetUpload({ projectId, type, onUpload, onComplete }: AssetUplo
         onComplete?.()
       }
     },
-    [type, onUpload, onComplete]
+    [type, onUpload, onArchive, onComplete]
   )
 
   const handleDrop = useCallback(

@@ -13,6 +13,10 @@ import { confirmDialog } from '@/components/ui/confirm'
 import { isNarrationFilename } from '@/lib/narrationFilename'
 import { toast } from 'sonner'
 import { assetInSequence } from '@/lib/subprojects'
+import { useInsertScene } from '@/lib/hooks/useScenes'
+import { useQueryClient } from '@tanstack/react-query'
+import { scenesOf } from '@/lib/subprojects'
+import type { Scene } from '@/types/project'
 
 interface AssetLibraryProps {
   sequenceId?: string
@@ -20,6 +24,7 @@ interface AssetLibraryProps {
   projectId: string
   onNarrationAsset?: (asset: Asset) => void
   onSelectAsset?: (asset: Asset) => void
+  onArchive?: (name: string, index: number) => Promise<string>
 }
 
 const UPLOAD_COPY: Record<AssetType, { title: string; text: string }> = {
@@ -29,7 +34,9 @@ const UPLOAD_COPY: Record<AssetType, { title: string; text: string }> = {
   asset: { title: 'Assets Extras', text: 'Biblioteca da sua conta, disponível em todos os projetos. Favorite uma imagem, GIF ou vídeo para usar nas barras de overlay.' },
 }
 
-export function AssetLibrary({ projectId, sequenceId, referencedAssetIds, onSelectAsset, onNarrationAsset }: AssetLibraryProps) {
+export function AssetLibrary({ projectId, sequenceId, referencedAssetIds, onSelectAsset, onNarrationAsset, onArchive }: AssetLibraryProps) {
+  const cache = useQueryClient()
+  const insertScene = useInsertScene()
   const { data: assets, isLoading } = useAssets(projectId)
   const uploadAsset = useUploadAsset()
   const deleteAsset = useDeleteAsset()
@@ -149,8 +156,18 @@ export function AssetLibrary({ projectId, sequenceId, referencedAssetIds, onSele
               <AssetUpload
                 projectId={projectId}
                 type={showUpload}
-                onUpload={async (file, signal) => {
-                  const asset = await uploadAsset.mutateAsync({ project_id: projectId, type: showUpload, file, signal, sequenceId })
+                onArchive={onArchive}
+                onUpload={async (file, signal, archiveSequence) => {
+                  const asset = await uploadAsset.mutateAsync({ project_id: projectId, type: showUpload, file, signal, sequenceId: archiveSequence || sequenceId })
+                  if (archiveSequence) {
+                    const scenes = scenesOf(cache.getQueryData<Scene[]>(['scenes', projectId]) || [], archiveSequence)
+                    await insertScene.mutateAsync({ projectId, scenes, index: scenes.length, input: {
+                      narration_text: '', media_type: 'video_clip', video_asset_id: asset.id,
+                      audio_duration: asset.duration_seconds || asset.duration || 6.6,
+                      metadata: { sub: archiveSequence },
+                    } })
+                    await cache.invalidateQueries({ queryKey: ['scenes', projectId] })
+                  }
                   if (showUpload === 'audio' && isNarrationFilename(file.name)) {
                     const duration = asset.duration ?? (asset as Asset & { duration_seconds?: number }).duration_seconds
                     if (duration && duration > 0) { onNarrationAsset?.({...asset,type:'audio',duration,is_narration:true}); toast.success('Narração ElevenLabs adicionada à timeline.') }
