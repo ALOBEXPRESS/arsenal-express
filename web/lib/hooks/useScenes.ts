@@ -11,6 +11,7 @@ import { assemblySequenceTargets, assetInSequence, sequenceAssetIds, scenesOf, e
 import { withDefaults, pickAnimation, pickTransition, type SyncSettings } from '@/lib/sync/presets'
 import { decodeAudio, detectPauses, planVariableRhythm, type Pause } from '@/lib/sync/rhythm'
 import { splitSceneData } from '@/lib/sync/splitScene'
+import { registerEditorSave } from '@/lib/editor/pendingSaves'
 
 const supabase = createClient()
 
@@ -260,6 +261,7 @@ export function usePatchScene(projectId: string) {
   const pending = useRef(new Map<string, Partial<Scene>>())
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const writeQueue = useRef<Promise<void>>(Promise.resolve())
+  const saveError = useRef<Error | null>(null)
 
   const flush = useCallback(async (strict = false) => {
     const batch = [...pending.current.entries()]
@@ -269,13 +271,17 @@ export function usePatchScene(projectId: string) {
       const failed = results.find((r) => r.error)
       if (failed?.error) {
         toast.error('Não foi possível salvar a alteração da cena', { description: failed.error.message })
-        queryClient.invalidateQueries({ queryKey: ['scenes', projectId] })
-        if (strict) throw new Error(failed.error.message)
+        saveError.current = new Error(failed.error.message)
+        for (const [id, updates] of batch) pending.current.set(id, { ...updates, ...pending.current.get(id) })
+      } else if (batch.length) {
+        saveError.current = null
       }
     }
     writeQueue.current = writeQueue.current.catch(() => {}).then(write)
     await writeQueue.current
+    if (strict && saveError.current) throw saveError.current
   }, [projectId, queryClient])
+  useEffect(() => registerEditorSave(projectId, flush), [projectId, flush])
 
   useEffect(
     () => () => {

@@ -39,6 +39,7 @@ import { sequenceAssetIds, MAIN_SUB, scenesOf } from '@/lib/subprojects'
 import type { TimelineInput } from '@/lib/capcut/draft'
 import { cn } from '@/lib/utils'
 import { restoreSequenceTabs } from '@/lib/sequenceTabs'
+import { flushEditorSaves } from '@/lib/editor/pendingSaves'
 
 interface ProjectPageProps {
   params: Promise<{ id: string }>
@@ -56,6 +57,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
   const [openSequenceIds, setOpenSequenceIds] = useState<string[]>([])
   const [tabsProject, setTabsProject] = useState<string | null>(null)
   const [closingEditor, setClosingEditor] = useState(false)
+  const [savingNavigation, setSavingNavigation] = useState(false)
   const { data: project, isLoading, error } = useProject(id)
   const { data: scenes, isLoading: scenesLoading } = useScenes(id)
   const { data: assets } = useAssets(id)
@@ -67,7 +69,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
     let tabs: string | null = null
     try { tabs = sessionStorage.getItem(`syncexpress.tabs.${id}`) } catch {}
     const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined
-    setOpenSequenceIds(restoreSequenceTabs(tabs, activeId, navigation?.type === 'reload'))
+    setOpenSequenceIds(restoreSequenceTabs(tabs, activeId, navigation?.type === 'reload' || new URLSearchParams(window.location.search).has('resume')))
     setTabsProject(id)
     setClosingEditor(false)
   }, [id])
@@ -403,7 +405,17 @@ export default function ProjectPage({ params }: ProjectPageProps) {
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <Link href="/settings/api-keys"><Button variant="outline" size="sm"><KeyRound /> Chaves de API</Button></Link>
+          <Button variant="outline" size="sm" disabled={savingNavigation} onClick={async () => {
+            setSavingNavigation(true)
+            try {
+              await flushEditorSaves(id)
+              const returnTo = `/project/${id}?sequence=${encodeURIComponent(subId)}`
+              router.push('/settings/api-keys?returnTo=' + encodeURIComponent(returnTo))
+            } catch {
+              toast.error('Não foi possível salvar a edição. Tente novamente antes de sair.')
+              setSavingNavigation(false)
+            }
+          }}><KeyRound />{savingNavigation ? 'Salvando edição…' : 'Chaves de API'}</Button>
           <Button variant="outline" size="sm" onClick={() => setShowAssembly(true)}>
             <SlidersHorizontal /> Montagem
           </Button>

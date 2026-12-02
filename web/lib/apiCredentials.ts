@@ -6,3 +6,12 @@ export async function personalApiKey(userId:string,provider:'openai'|'google'):P
   if(error)throw Error('Não foi possível consultar sua chave de API. Tente novamente.')
   return data || null
 }
+
+export function adminApiKey(provider: 'openai' | 'google'): string | null {
+  return (provider === 'openai' ? process.env.OPENAI_API_KEY : process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY) || null
+}
+
+/** The settings page and feature endpoints resolve the same effective credential. */
+export async function effectiveApiKey(userId: string, provider: 'openai' | 'google', isAdmin: boolean) {
+  return await personalApiKey(userId, provider) || (isAdmin ? adminApiKey(provider) : null)
+}

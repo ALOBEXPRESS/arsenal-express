@@ -1,7 +1,7 @@
 import {NextResponse} from 'next/server'
 import {z} from 'zod'
 import {createClient} from '@/lib/supabase/server'
-import {personalApiKey} from '@/lib/apiCredentials'
+import {effectiveApiKey} from '@/lib/apiCredentials'
 import {signR2Read} from '@/lib/storage/r2'
 export const runtime='nodejs'
 export const maxDuration=60
@@ -20,7 +20,7 @@ export async function POST(request:Request){
  const cached=asset.metadata?.whisper_transcript
  if(cached?.version===2 && cached.source===asset.storage_path)return NextResponse.json(cached,{headers:{'Cache-Control':'private, no-store'}})
  let key:string|null
- try { key=await personalApiKey(user.id,'openai');if(!key&&access.isAdmin)key=process.env.OPENAI_API_KEY||null }
+ try { key=await effectiveApiKey(user.id,'openai',!!access.isAdmin) }
  catch { return NextResponse.json({error:'Não foi possível consultar sua chave de API. Tente novamente.'},{status:503}) }
  if(!key)return NextResponse.json({error:'Configure sua chave OpenAI em Configurações → Chaves de API para transcrever e gerar legendas.'},{status:428})
  try{

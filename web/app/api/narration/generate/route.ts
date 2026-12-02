@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
-import { personalApiKey } from '@/lib/apiCredentials'
+import { effectiveApiKey } from '@/lib/apiCredentials'
 import { narrationVoices } from '@/lib/narrationVoices'
 import { createClient } from '@/lib/supabase/server'
 
@@ -21,7 +21,7 @@ export async function POST(request: Request) {
   const parsed = input.safeParse(await request.json().catch(() => null))
   if (!parsed.success) return fail('Confira o texto e a voz selecionada.', 400)
   try {
-    const key = await personalApiKey(user.id, 'google')
+    const key = await effectiveApiKey(user.id, 'google', !!access.isAdmin)
     if (!key) return fail('Configure sua chave Google em Chaves de API.', 428)
     const { text, voice } = parsed.data
     const response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {

@@ -184,6 +184,7 @@ function ClipBlock({ item, snapTo = [], pps, active, selected, dragging, onSelec
   const d = draft?.duration ?? item.duration
 
   const beginTrim = (e: React.PointerEvent, edge: 'start' | 'end') => {
+    if (e.button !== 0) return
     e.stopPropagation()
     e.preventDefault()
     const x0 = e.clientX
@@ -399,6 +400,8 @@ function ClipBlock({ item, snapTo = [], pps, active, selected, dragging, onSelec
         <ContextMenu.Item disabled={!item.videoAsset || exportingAudio}
           className="flex cursor-pointer items-center gap-2 rounded px-3 py-2 text-sm outline-none focus:bg-surface-3 data-[disabled]:opacity-50"
           onSelect={onExportAudio}><Mic className="h-4 w-4" aria-hidden />{exportingAudio ? 'Exportando áudio…' : 'Exportar Áudio'}</ContextMenu.Item>
+        <ContextMenu.Item className="flex cursor-pointer items-center gap-2 rounded px-3 py-2 text-sm text-destructive outline-none focus:bg-surface-3"
+          onSelect={onDelete}><Trash2 className="h-4 w-4" aria-hidden />Excluir</ContextMenu.Item>
       </ContextMenu.Content>
     </ContextMenu.Portal></ContextMenu.Root>
   )

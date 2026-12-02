@@ -12,6 +12,7 @@ import { emptySub, getSubprojects, relayNarration, MAIN_SUB, sceneSub } from '@/
 import type { AdjustClip, AudioClip, Asset, OverlayClip, Project, Scene, Subproject } from '@/types/project'
 import type { SyncSettings } from '@/lib/sync/presets'
 import { availableNarrationLane } from '@/lib/audio/narrationLanes'
+import { registerEditorSave } from '@/lib/editor/pendingSaves'
 
 const supabase = createClient()
 
@@ -22,21 +23,30 @@ export function useTracks(projectId: string, subId: string) {
   const queryClient = useQueryClient()
   const pending = useRef<Subproject[] | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const writeQueue = useRef<Promise<void>>(Promise.resolve())
+  const saveError = useRef<unknown>(null)
 
   const subprojects = useMemo(() => getSubprojects(project?.settings), [project])
   const sub = subprojects.find((s) => s.id === subId) || subprojects[0]
 
-  const flush = useCallback(async () => {
+  const flush = useCallback(async (strict = false) => {
+    clearTimeout(timer.current)
     const list = pending.current
     pending.current = null
-    if (!list) return
-    try {
-      await patchProjectConfig(projectId, { subprojects: list })
-    } catch (e) {
-      toast.error('Não foi possível salvar a timeline', { description: e instanceof Error ? e.message : undefined })
-      queryClient.invalidateQueries({ queryKey: ['project', projectId] })
-    }
+    if (list) writeQueue.current = writeQueue.current.then(async () => {
+      try {
+        await patchProjectConfig(projectId, { subprojects: list })
+        saveError.current = null
+      } catch (e) {
+        saveError.current = e
+        if (!pending.current) pending.current = list
+        toast.error('Não foi possível salvar a timeline', { description: e instanceof Error ? e.message : undefined })
+      }
+    })
+    await writeQueue.current
+    if (strict && saveError.current) throw saveError.current
   }, [projectId, queryClient])
+  useEffect(() => registerEditorSave(projectId, flush), [projectId, flush])
 
   useEffect(
     () => () => {
@@ -77,7 +87,7 @@ export function useTracks(projectId: string, subId: string) {
 
   /** Add requested bars without replacing scenes or existing timeline layers. */
   const applyAssemblyBars = useCallback(async (settings: SyncSettings, assets: Asset[], duration: number) => {
-    await flush()
+    await flush(true)
     if (!settings.overlay_bars.enabled) return
     const favoriteId = settings.overlay_bars.favorite_asset_id
     const favorite = favoriteId ? assets.find(a => a.id === favoriteId && a.type === 'asset' && a.is_favorite && a.kind !== 'audio') : undefined
@@ -102,9 +112,9 @@ export function useTracks(projectId: string, subId: string) {
       opacity: 1, speed: 1, volume: 0,
     }))
     const next = list.map(s => s.id === id ? { ...s, overlays: [...s.overlays.filter(o => !isAssemblyBar(o)), ...added] } : s)
-    await patchProjectConfig(projectId, { subprojects: next })
-    queryClient.setQueryData<Project>(['project', projectId], old => old ? { ...old, settings: { ...old.settings, subprojects: next } } : old)
-  }, [flush, read, subId, projectId, queryClient])
+    commitList(next)
+    await flush(true)
+  }, [flush, read, subId, projectId, queryClient, commitList])
 
   const updateOverlay = useCallback((id: string, patch: Partial<OverlayClip>, image: boolean) => {
     const sub = read().find(s => s.id === subId)
@@ -168,7 +178,7 @@ export function useTracks(projectId: string, subId: string) {
   }, [read, commitList])
 
   const duplicateSubproject = useCallback(async (sourceId: string) => {
-    await flush()
+    await flush(true)
     const list = read(), source = list.find(s => s.id === sourceId)
     if (!source) throw new Error('Sequência não encontrada')
     const { data: all, error } = await supabase.from('scenes').select('*').eq('project_id', projectId).order('order_index')
@@ -225,11 +235,11 @@ export function useTracks(projectId: string, subId: string) {
   )
 
   async function saveSequenceEdit(edit: (sequence: Subproject) => Partial<Subproject>) {
-      await flush()
+      await flush(true)
       const list=read(), next=list.map(s=>s.id===subId?{...s,...edit(s)}:s)
       if(!list.some(s=>s.id===subId))throw new Error('Sequência não encontrada.')
-      await patchProjectConfig(projectId,{subprojects:next})
-      queryClient.setQueryData<Project>(['project',projectId],old=>old?{...old,settings:{...old.settings,subprojects:next}}:old)
+      commitList(next)
+      await flush(true)
   }
 
   return {
@@ -248,7 +258,7 @@ export function useTracks(projectId: string, subId: string) {
       return { lane, index }
     },
     prepareArchive: async (name: string, index: number) => {
-      await flush()
+      await flush(true)
       const list = read()
       const activeIndex = Math.max(0, list.findIndex(s => s.id === subId))
       const targetIndex = activeIndex + index
@@ -257,8 +267,8 @@ export function useTracks(projectId: string, subId: string) {
       }
       const target = list[targetIndex]
       target.name = name.replace(/\.(zip|rar)$/i, '')
-      await patchProjectConfig(projectId, { subprojects: list })
-      queryClient.setQueryData<Project>(['project', projectId], old => old ? { ...old, settings: { ...old.settings, subprojects: list } } : old)
+      commitList(list)
+      await flush(true)
       return target.id
     },
     saveAutomaticCaptions: (clips: OverlayClip[]) => saveSequenceEdit(s => ({ overlays: [...s.overlays.filter(o => !o.auto_caption), ...clips] })),
