@@ -33,7 +33,7 @@ export default function Home() {
     <main id="conteudo" className={styles.wrap}>
       <HomeHero />
       <section id="recursos" className={styles.section}>
-        <p className={styles.kicker}>Disponível hoje</p><h2>Edite em sequência. Publique no seu horário.</h2>
+        <p className={styles.kicker}>Disponível hoje</p><h2 className={styles.resourcesHeadline}><span>Edite em sequência.</span><strong>Publique no seu horário.</strong></h2>
         <div className={styles.now}>
           <article><Clapperboard aria-hidden /><div><h3>Sync Express</h3><p>Organize clipes e narração na timeline. Ajuste a duração das cenas e exporte o vídeo ou o projeto para o CapCut.</p><Link href="/dashboard">Abrir editor ↗</Link></div></article>
           <article><CalendarClock aria-hidden /><div><h3>TikTok Scheduler</h3><p>Conecte sua conta, prepare os vídeos em lote e escolha a data de cada publicação. O agendador já está disponível e segue em evolução.</p><Link href="/tiktok">Abrir agendador ↗</Link></div></article>
@@ -55,14 +55,14 @@ export default function Home() {
         })}</div>
         <p className={styles.terms}>Solicitação gratuita e análise manual, sem prazo fixo informado. Consulte a resposta pelo código do pedido. Após a aprovação, cadastre seu e-mail e confirme a conta. Para combinar o pagamento ou o cancelamento, fale com o suporte em <a className="text-primary underline" href="mailto:empresaalob@gmail.com">empresaalob@gmail.com</a>.</p>
       </section>
+      <section className={styles.section} id="duvidas"><p className={styles.kicker}>Antes de começar</p><h2>Perguntas frequentes</h2>
+        <div className={styles.skillList}>{questions.map(([q,a]) => <details key={q}><summary><strong>{q}</strong><span aria-hidden>＋</span></summary><p>{a}</p></details>)}</div>
+      </section>
       <section className={styles.section}><details className={styles.upcoming}><summary><span className={styles.kicker}>Em preparação</span><h2>O que vem por aí</h2><span aria-hidden>＋</span></summary>
         <div className={styles.futureGrid}><div><h3>Prompts Express</h3><p>Prompts para influenciadores criarem vídeos de produto para o TikTok Shop.</p>
           <dl>{upcoming.map(([name, benefit]) => <div key={name}><dt>{name}</dt><dd>{benefit}</dd></div>)}</dl></div>
           <img src="/demonstracao/criadora.webp" width="357" height="563" loading="lazy" alt="" /></div>
       </details></section>
-      <section className={styles.section} id="duvidas"><p className={styles.kicker}>Antes de começar</p><h2>Perguntas frequentes</h2>
-        <div className={styles.skillList}>{questions.map(([q,a]) => <details key={q}><summary><strong>{q}</strong><span aria-hidden>＋</span></summary><p>{a}</p></details>)}</div>
-      </section>
     </main>
     <footer className={styles.footer}><Logo /><nav aria-label="Rodapé"><a href="mailto:empresaalob@gmail.com">Contato</a><Link href="/termos">Termos de uso</Link><Link href="/privacidade">Privacidade</Link></nav></footer>
   </div>

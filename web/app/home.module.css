@@ -99,6 +99,8 @@
 .now,.calculator,.futureGrid { display:grid;gap:1rem; }
 .now article,.calculator {background:hsl(var(--surface-1));border:1px solid var(--line);border-radius:1rem;padding:clamp(1rem,2.4vw,2rem);}
 .now article {display:flex;gap:1rem;}
+.now article > div {display:flex;flex:1;min-width:0;flex-direction:column;align-items:flex-start;}
+.now article > div > a {margin-top:auto;padding-top:.35rem;}
 .now svg {flex:none;color:var(--cyan);}
 .now h3,.calculator h3 {font-size:clamp(1.45rem,2.5vw,2rem);}
 .now p,.calculator p,.futureGrid dd {color:var(--muted);line-height:1.55;margin:.5rem 0;}
@@ -125,3 +127,7 @@
 .footer nav {display:flex;flex-wrap:wrap;gap:1rem;}
 @media(min-width:42rem){.now,.calculator {grid-template-columns:repeat(2,minmax(0,1fr));}.futureGrid{grid-template-columns:1fr auto;}}
 @media(max-width:35rem){.filmstrip {font-size:.59rem;}.actions {gap:.55rem;}.actions a,.actions button{padding:.75rem .8rem;}.hero{gap:1.5rem;}.futureGrid img{display:none;}}
+
+.resourcesHeadline > span, .resourcesHeadline > strong {display:block;}
+.resourcesHeadline > span {font-weight:300;}
+.resourcesHeadline > strong {font-weight:800;}
