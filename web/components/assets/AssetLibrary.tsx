@@ -31,7 +31,7 @@ const UPLOAD_COPY: Record<AssetType, { title: string; text: string }> = {
   video: { title: 'Clipes de vídeo', text: 'Selecione vários de uma vez. A ordem na timeline segue a data de modificação.' },
   audio: { title: 'Áudio', text: 'Arquivos com nome iniciado por ElevenLabs entram automaticamente na faixa Narração. Para outros áudios, você pode marcar a opção manualmente.' },
   image: { title: 'Imagens', text: 'Fotos ou artes pra cenas estáticas (com animação de câmera).' },
-  asset: { title: 'Assets Extras', text: 'Biblioteca da sua conta, disponível em todos os projetos. Favorite uma imagem, GIF ou vídeo para usar nas barras de overlay.' },
+  asset: { title: 'Assets Extras', text: 'Biblioteca deste projeto, disponível em todas as sequências. Favorite uma imagem, GIF ou vídeo para usar nas barras de overlay.' },
 }
 
 export function AssetLibrary({ projectId, sequenceId, referencedAssetIds, onSelectAsset, onNarrationAsset, onArchive }: AssetLibraryProps) {
@@ -55,7 +55,7 @@ export function AssetLibrary({ projectId, sequenceId, referencedAssetIds, onSele
   const previewAsset = assets?.find((asset) => asset.id === previewId && (asset.type === 'video' || asset.type === 'audio'))
 
   const visibleAssets = (assets || []).filter(a => assetInSequence(a, sequenceId, referencedAssetIds))
-  const projectAssets = visibleAssets.filter(a => a.type !== 'asset' && !a.library_user_id)
+  const projectAssets = visibleAssets.filter(a => a.type !== 'asset' && !a.library_user_id && !a.is_favorite)
   const sorted = sortByModificationDate(visibleAssets)
   const filtered = activeTab === 'all' ? sorted : sorted.filter((a) => a.type === activeTab)
   const count = (t: AssetType) => sorted.filter((a) => a.type === t).length
@@ -134,7 +134,7 @@ export function AssetLibrary({ projectId, sequenceId, referencedAssetIds, onSele
           {selected.length > 0 && <><button type="button" onClick={() => setSelected([])}>Limpar seleção</button><button type="button" disabled={deleteAsset.isPending} className="text-destructive" onClick={async () => {
             const targets = sorted.filter(a => selected.includes(a.id))
             if (!targets.length) return
-            if (!await confirmDialog({ title: `Excluir ${targets.length} mídias selecionadas?`, description: 'Os arquivos serão removidos. Assets Extras são compartilhados: excluí-los afeta todos os seus projetos.', confirmLabel: 'Excluir selecionadas', tone: 'danger' })) return
+            if (!await confirmDialog({ title: `Excluir ${targets.length} mídias selecionadas?`, description: 'Os arquivos serão removidos. Assets Extras são compartilhados entre sequências: excluí-los afeta as edições que os utilizam.', confirmLabel: 'Excluir selecionadas', tone: 'danger' })) return
             const removed: string[] = []
             try { for (const asset of targets) { await deleteAsset.mutateAsync(asset); removed.push(asset.id) } toast.success(`${removed.length} mídias excluídas`) }
             catch (error) { toast.error(error instanceof Error ? error.message : 'Falha ao excluir mídias') }

@@ -106,11 +106,11 @@ export function sequenceAssetIds(sub: Subproject, scenes: Scene[]): Set<string> 
 }
 
 export function assetInSequence(
-  asset: {id: string; library_user_id?: string | null; metadata?: Record<string, any> | null},
+  asset: {id: string; is_favorite?: boolean; library_user_id?: string | null; metadata?: Record<string, any> | null},
   sequenceId?: string,
   referenced?: Set<string>
 ) {
-  return !!asset.library_user_id || !sequenceId || !asset.metadata?.sequence_id ||
+  return !!asset.is_favorite || !!asset.library_user_id || !sequenceId || !asset.metadata?.sequence_id ||
     asset.metadata.sequence_id === sequenceId || !!referenced?.has(asset.id)
 }
 

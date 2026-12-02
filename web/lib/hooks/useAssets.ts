@@ -4,6 +4,8 @@ import { mediaUrl, downloadMedia, deleteMedia } from '@/lib/storage/media'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { createClient } from '@/lib/supabase/client'
 import type { Asset, Scene, UploadAssetInput } from '@/types/project'
+import { assetInProject } from '@/lib/projectMedia'
+import { getSubprojects, sequenceAssetIds } from '@/lib/subprojects'
 
 const supabase = createClient()
 
@@ -12,14 +14,23 @@ export function useAssets(projectId: string) {
   return useQuery({
     queryKey: ['assets', projectId],
     queryFn: async () => {
-      const { data, error } = await supabase
+      const [{ data, error }, project, scenes] = await Promise.all([supabase
         .from('assets')
         .select('*')
         .or(`project_id.eq.${projectId},library_user_id.not.is.null`)
-        .order('created_at', { ascending: false })
+        .order('created_at', { ascending: false }),
+        supabase.from('projects').select('config').eq('id', projectId).single(),
+        supabase.from('scenes').select('*').eq('project_id', projectId),
+      ])
 
       if (error) throw error
-      const rows = data || []
+      if (project.error) throw project.error
+      if (scenes.error) throw scenes.error
+      const referenced = new Set<string>()
+      for (const sub of getSubprojects(project.data?.config)) {
+        for (const id of sequenceAssetIds(sub, scenes.data || [])) referenced.add(id)
+      }
+      const rows = (data || []).filter(asset => assetInProject(asset, projectId, referenced))
       
       console.log('[useAssets] Raw rows from DB:', rows.length, 'assets')
       console.log('[useAssets] First 3 rows:', rows.slice(0, 3).map(r => ({
@@ -135,7 +146,7 @@ export function useUploadAsset() {
       if (signal?.aborted) throw new DOMException('Importação cancelada', 'AbortError')
       const complete = await fetch('/api/media/uploads/complete', { signal, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reservationId: upload.reservationId, asset: {
         kind: dbKind, filename: file.name, duration_seconds,
-        metadata: { sequence_id: sequenceId, is_narration: type === 'audio' && (narration ?? isNarrationFilename(file.name)), mime_type: file.type, thumbnail, last_modified: file.lastModified, ...(dims || {}), original_type: type === 'asset' ? 'asset' : undefined }
+        metadata: { sequence_id: sequenceId, library_project_id: project_id, is_narration: type === 'audio' && (narration ?? isNarrationFilename(file.name)), mime_type: file.type, thumbnail, last_modified: file.lastModified, ...(dims || {}), original_type: type === 'asset' ? 'asset' : undefined }
       } }) })
       const asset = await complete.json()
       if (!complete.ok) throw new Error(asset.error || 'Falha ao registrar mídia')

@@ -35,7 +35,7 @@ export function AssetCard({ asset, onDelete, onSelect, onPreview }: AssetCardPro
     setIsUpdating(true)
     try {
       await updateAsset.mutateAsync(
-        { id: asset.id, patch: { is_favorite: !asset.is_favorite, ...(asset.type==='image' && !asset.library_user_id && !asset.is_favorite ? {metadata:{...asset.metadata,original_type:'asset',shared_image:true}} : {}) } },
+        { id: asset.id, patch: { is_favorite: !asset.is_favorite, ...(asset.type==='image' && !asset.library_user_id && !asset.is_favorite ? {metadata:{...asset.metadata,library_project_id:asset.project_id,original_type:'asset',shared_image:true}} : {}) } },
         {
           onSuccess: () => {
             toast.success(
@@ -168,10 +168,10 @@ export function AssetCard({ asset, onDelete, onSelect, onPreview }: AssetCardPro
 
         {asset.type === 'audio' && <button type="button" disabled={isUpdating || !!asset.library_user_id} onPointerDown={e=>e.stopPropagation()} onDoubleClick={e=>e.stopPropagation()} onClick={async e=>{
           e.stopPropagation();setIsUpdating(true)
-          try { await updateAsset.mutateAsync({id:asset.id,patch:{metadata:{...asset.metadata,original_type:'asset',shared_audio:true}}});toast.success('Áudio fixado na biblioteca da conta.') }
+          try { await updateAsset.mutateAsync({id:asset.id,patch:{metadata:{...asset.metadata,library_project_id:asset.project_id,original_type:'asset',shared_audio:true}}});toast.success('Áudio fixado na biblioteca do projeto.') }
           catch(error){toast.error(error instanceof Error?error.message:'Não foi possível fixar o áudio.')}
           finally{setIsUpdating(false)}
-        }} aria-label={asset.library_user_id?'Áudio fixado em todos os projetos':'Fixar áudio em todos os projetos'} title={asset.library_user_id?'Áudio fixado em todos os projetos':'Fixar áudio em todos os projetos'} className="absolute right-1.5 top-1.5 rounded bg-black/70 p-1.5 text-white"><Pin className={cn('h-3.5 w-3.5',asset.library_user_id&&'fill-current text-primary')} /></button>}
+        }} aria-label={asset.library_user_id?'Áudio fixado em todas as sequências':'Fixar áudio em todas as sequências'} title={asset.library_user_id?'Áudio fixado em todas as sequências':'Fixar áudio em todas as sequências'} className="absolute right-1.5 top-1.5 rounded bg-black/70 p-1.5 text-white"><Pin className={cn('h-3.5 w-3.5',asset.library_user_id&&'fill-current text-primary')} /></button>}
         {/* Favorite Button - Neon Style */}
         {(asset.type === 'video' || asset.type === 'image' || asset.type === 'asset') && (
           <button
@@ -208,7 +208,7 @@ export function AssetCard({ asset, onDelete, onSelect, onPreview }: AssetCardPro
               if (confirmingDelete.current) return
               confirmingDelete.current = true
               try {
-                const ok = await confirmDialog({ title: `Excluir "${asset.filename}"?`, description: asset.library_user_id || asset.type === 'asset' ? 'Este asset sai da biblioteca da conta e deixa de estar disponível em todos os seus projetos.' : 'O arquivo sai da biblioteca. Cenas que usam essa mídia ficam sem clipe.', confirmLabel: 'Excluir', tone: 'danger' })
+                const ok = await confirmDialog({ title: `Excluir "${asset.filename}"?`, description: asset.library_user_id || asset.type === 'asset' ? 'Este asset será removido da biblioteca e das sequências que o utilizam.' : 'O arquivo sai da biblioteca. Cenas que usam essa mídia ficam sem clipe.', confirmLabel: 'Excluir', tone: 'danger' })
                 if (ok === true) onDelete(asset)
               } finally { confirmingDelete.current = false }
             }}
