@@ -441,7 +441,7 @@ async function renderFrame(
       ctx.save();const size=height*(overlay.text_style?.font_size??48)/1920;ctx.font=`${overlay.text_style?.font_weight||'bold'} ${size}px ${overlay.text_style?.font_family||'Arial'}`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.globalAlpha=overlay.opacity
       const words=overlay.text_content.split(/\s+/),lines:string[]=[];let line=''
       for(const word of words){const next=line?line+' '+word:word;if(line&&ctx.measureText(next).width>width*0.88){lines.push(line);line=word}else line=next}if(line)lines.push(line)
-      lines.forEach((text,i)=>{const y=height*0.8+(i-(lines.length-1)/2)*size*1.25;const w=ctx.measureText(text).width;ctx.fillStyle='rgba(0,0,0,0.65)';ctx.fillRect((width-w)/2-size*0.2,y-size*0.65,w+size*0.4,size*1.3);ctx.fillStyle=overlay.text_style?.color||'#fff';ctx.fillText(text,width/2,y)})
+      lines.forEach((text,i)=>{const y=height/2-overlay.y*height/2+(i-(lines.length-1)/2)*size*1.25;const w=ctx.measureText(text).width;ctx.fillStyle=overlay.text_style?.background_opacity===0?'transparent':'rgba(0,0,0,0.65)';ctx.fillRect((width-w)/2+overlay.x*width/2-size*0.2,y-size*0.65,w+size*0.4,size*1.3);ctx.fillStyle=overlay.text_style?.color||'#fff';ctx.fillText(text,width/2+overlay.x*width/2,y)})
       ctx.restore()
     } else if (overlay.kind === 'text' && overlay.text_content) {
       // Draw text overlay
@@ -466,7 +466,7 @@ async function renderFrame(
         const textHeight = (style.font_size || 24) * 1.2
         const padding = style.padding || 10
         
-        ctx.globalAlpha = (style.background_opacity || 1) * overlay.opacity
+        ctx.globalAlpha = (style.background_opacity ?? 1) * overlay.opacity
         ctx.fillStyle = style.background_color
         ctx.fillRect(
           overlayX - textWidth / 2 - padding,

@@ -510,6 +510,11 @@ function InspectorSingle({ projectId, scenes, assets, narrationTrack, tracks, on
                 </div>
               </Group>
 
+              <Group title="Posição do texto">
+                <PropSlider label="Posição X" value={o.x || 0} min={-1} max={1} step={0.01} format={pct} onChange={v => set({x:v,y:o.auto_caption||o.text_style?.manual_position?o.y:(o.y<0?0.85:-0.85),text_style:{...o.text_style,manual_position:true}})} />
+                <PropSlider label="Posição Y" value={o.auto_caption||o.text_style?.manual_position?o.y:(o.y<0?0.85:-0.85)} min={-1} max={1} step={0.01} format={pct} onChange={v => set({y:v,text_style:{...o.text_style,manual_position:true}})} />
+                <Button size="sm" variant="outline" onClick={()=>set({x:0,y:0,text_style:{...o.text_style,manual_position:true}})}>Centralizar texto</Button>
+              </Group>
               <Group title="Estilo de texto">
                 <div className="space-y-3">
                   <div className="space-y-1">
@@ -566,6 +571,7 @@ function InspectorSingle({ projectId, scenes, assets, narrationTrack, tracks, on
                     </select>
                   </div>
 
+                  <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={o.text_style?.background_opacity===0} onChange={e=>set({text_style:{...o.text_style,background_opacity:e.target.checked?0:1}})} />Sem Fundo</label>
                   <div className="grid grid-cols-2 gap-2">
                     <div className="space-y-1">
                       <label className="text-[11px] font-medium text-foreground/85">Cor do texto</label>

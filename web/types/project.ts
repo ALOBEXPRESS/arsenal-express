@@ -122,6 +122,7 @@ export interface OverlayClip {
     color?: string
     background_color?: string
     background_opacity?: number
+    manual_position?: boolean
     padding?: number
     alignment?: 'left' | 'center' | 'right'
   }

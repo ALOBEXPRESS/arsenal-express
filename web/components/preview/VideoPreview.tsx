@@ -671,7 +671,7 @@ export function VideoPreview({
           {/* Overlay layers (Sobreposição) — text bars on top */}
           {overlays.map((o, i) => {
             // Text overlay bars (no asset needed)
-            if (o.kind === 'text' && o.auto_caption) return <div key={o.id} ref={el=>{if(el)overlayEls.current.set(o.id,el);else overlayEls.current.delete(o.id)}} className="absolute left-[5%] w-[90%] cursor-pointer text-center" style={{top:'76%',zIndex:100+i,opacity:o.opacity,visibility:time>=o.start&&time<o.start+o.duration?'visible':'hidden',fontSize:Math.max(10,stage.h*(o.text_style?.font_size??48)/1920),fontFamily:o.text_style?.font_family||'Arial',fontWeight:o.text_style?.font_weight||'bold',color:o.text_style?.color||'#fff',textShadow:'0 2px 3px #000, 1px 0 2px #000'}} onClick={e=>{if((e.target as HTMLElement).closest('[data-caption-text]')){e.stopPropagation();onSelectOverlay?.(o.id)}}}><span data-caption-text className="rounded bg-black/65 px-2 py-1" style={{boxDecorationBreak:'clone'}}>{o.text_content}</span></div>
+            if (o.kind === 'text' && o.auto_caption) return <div key={o.id} ref={el=>{if(el)overlayEls.current.set(o.id,el);else overlayEls.current.delete(o.id)}} className="absolute left-[5%] w-[90%] cursor-pointer text-center" style={{top:`${50-o.y*50}%`,left:`${5+o.x*50}%`,zIndex:100+i,opacity:o.opacity,visibility:time>=o.start&&time<o.start+o.duration?'visible':'hidden',fontSize:Math.max(10,stage.h*(o.text_style?.font_size??48)/1920),fontFamily:o.text_style?.font_family||'Arial',fontWeight:o.text_style?.font_weight||'bold',color:o.text_style?.color||'#fff',textShadow:'0 2px 3px #000, 1px 0 2px #000'}} onClick={e=>{if((e.target as HTMLElement).closest('[data-caption-text]')){e.stopPropagation();onSelectOverlay?.(o.id)}}}><span data-caption-text className="rounded px-2 py-1" style={{boxDecorationBreak:'clone',backgroundColor:o.text_style?.background_opacity===0?'transparent':'rgba(0,0,0,0.65)'}}>{o.text_content}</span></div>
             if (o.kind === 'text') {
               const barHeight = overlayBarHeight > 0 
                 ? overlayBarHeight 
@@ -696,11 +696,11 @@ export function VideoPreview({
                     zIndex: 10 + i,
                     width: stage.w,
                     height: barHeight,
-                    left: 0,
-                    top: o.y < 0 ? 0 : stage.h - barHeight, // Top or bottom
+                    left: o.x * stage.w / 2,
+                    top: o.text_style?.manual_position ? stage.h / 2 - o.y * stage.h / 2 - barHeight / 2 : o.y < 0 ? 0 : stage.h - barHeight,
                     opacity: o.opacity,
                     visibility: time >= o.start && time < o.start + o.duration ? 'visible' : 'hidden',
-                    backgroundColor: o.text_style?.background_color || '#000000',
+                    backgroundColor: o.text_style?.background_opacity===0?'transparent':`${o.text_style?.background_color || '#000000'}${Math.round((o.text_style?.background_opacity??1)*255).toString(16).padStart(2,'0')}`,
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: o.text_style?.alignment || 'center',
