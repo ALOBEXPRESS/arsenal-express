@@ -1,4 +1,5 @@
 import JSZip from 'jszip'
+import { compareMediaNames } from './mediaOrder'
 
 const MAX_FILE = 50 * 1024 * 1024
 const MAX_TOTAL = 500 * 1024 * 1024
@@ -39,5 +40,5 @@ export async function extractVideoArchive(archive: File): Promise<File[]> {
     }
   }
   if (!result.length) throw new Error('Nenhum vídeo MP4, WebM ou MOV encontrado no arquivo.')
-  return result.sort((a, b) => a.lastModified - b.lastModified)
+  return result.sort((a, b) => compareMediaNames(a.name, b.name))
 }

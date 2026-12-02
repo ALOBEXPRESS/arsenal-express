@@ -1,6 +1,7 @@
 // Shared timeline math used by Auto Assemble, Timeline, Preview and Render.
 // Mirrors the CLI assembler (video_assembler/core/scene_timing.py + edl.py).
 import type { Asset, Scene, NarrationSegment, SceneProps } from '@/types/project'
+import { compareMediaNames } from './mediaOrder'
 
 /** A still image on its own (no narration to fill) */
 export const STILL_DURATION = 5
@@ -30,7 +31,7 @@ export function assetSortKey(asset: Asset): number {
 }
 
 export function sortByModificationDate<T extends Asset>(assets: T[]): T[] {
-  return [...assets].sort((a, b) => assetSortKey(a) - assetSortKey(b) || a.filename.localeCompare(b.filename))
+  return [...assets].sort((a, b) => assetSortKey(a) - assetSortKey(b) || compareMediaNames(a.filename, b.filename))
 }
 
 /**
@@ -40,7 +41,7 @@ export function sortByModificationDate<T extends Asset>(assets: T[]): T[] {
  * - name: natural filename order
  */
 export function sortAssets<T extends Asset>(assets: T[], by: 'modified' | 'upload' | 'name', reverse = false): T[] {
-  const name = (a: Asset, b: Asset) => a.filename.localeCompare(b.filename, 'pt-BR', { numeric: true, sensitivity: 'base' })
+  const name = (a: Asset, b: Asset) => compareMediaNames(a.filename, b.filename)
   const uploaded = (a: Asset) => new Date(a.created_at).getTime()
   const sorted =
     by === 'name'

@@ -458,7 +458,11 @@ export default function ProjectPage({ params }: ProjectPageProps) {
           {/* Tab content */}
           <div className="flex-1 overflow-y-auto">
             {sidebarTab === 'assets' ? (
-              <AssetLibrary onArchive={tracks.prepareArchive} projectId={id} sequenceId={subId} referencedAssetIds={sequenceAssetIds(tracks.sub, subScenes)} onNarrationAsset={asset => tracks.appendNarration(asset)} onSelectAsset={(a) => select({ kind: 'asset', id: a.id })} />
+              <AssetLibrary onArchive={async (name, index) => {
+                const sequence = await tracks.prepareArchive(name, index)
+                setOpenSequenceIds(ids => ids.includes(sequence) ? ids : [...ids, sequence])
+                return sequence
+              }} projectId={id} sequenceId={subId} referencedAssetIds={sequenceAssetIds(tracks.sub, subScenes)} onNarrationAsset={asset => tracks.appendNarration(asset)} onSelectAsset={(a) => select({ kind: 'asset', id: a.id })} />
             ) : (
               <SoundEffectsLibrary projectId={id} />
             )}

@@ -239,7 +239,7 @@ export function useTracks(projectId: string, subId: string) {
         list.push({ ...emptySub(newClipId(), list.length), source_settings: sub.source_settings })
       }
       const target = list[targetIndex]
-      if (targetIndex >= subprojects.length) target.name = name.replace(/\.(zip|rar)$/i, '')
+      target.name = name.replace(/\.(zip|rar)$/i, '')
       await patchProjectConfig(projectId, { subprojects: list })
       queryClient.setQueryData<Project>(['project', projectId], old => old ? { ...old, settings: { ...old.settings, subprojects: list } } : old)
       return target.id

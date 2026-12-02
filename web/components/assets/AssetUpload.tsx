@@ -46,7 +46,11 @@ export function AssetUpload({ projectId, type, onUpload, onArchive, onComplete }
       setUploading(true)
       const expanded: { file: File; archive?: number }[] = []
       const archives: string[] = []
-      for (const file of Array.from(files)) {
+      const ordered = Array.from(files)
+      if (type === 'video' && ordered.every(file => /\.(zip|rar)$/i.test(file.name))) {
+        ordered.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR', { numeric: true, sensitivity: 'base' }))
+      }
+      for (const file of ordered) {
         if (batch.signal.aborted) return
         if (type === 'video' && /\.(zip|rar)$/i.test(file.name)) {
           try {
