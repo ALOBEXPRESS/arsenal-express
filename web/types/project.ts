@@ -22,6 +22,7 @@ export interface Project {
 }
 
 export interface ProjectSettings {
+  cover_image?: string | null
   sequence_creation_required?: boolean
   archived_into?: string
   archived_sequence?: string

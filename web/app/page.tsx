@@ -63,6 +63,21 @@ export default function Home() {
           <dl>{upcoming.map(([name, benefit]) => <div key={name}><dt>{name}</dt><dd>{benefit}</dd></div>)}</dl></div>
           <img src="/demonstracao/criadora.webp" width="357" height="563" loading="lazy" alt="" /></div>
       </details></section>
+      <section className={`${styles.section} ${styles.paymentSection}`} aria-labelledby="pagamentos-titulo">
+        <p className={styles.kicker}>Sua assinatura</p><h2 id="pagamentos-titulo">Formas de pagamento</h2>
+        <p className={styles.trustCopy}>Combine a forma de pagamento da sua assinatura com o suporte.</p>
+        <div className={styles.paymentWindow}>
+          <div className={styles.paymentTrack}>
+            {[0,1].map(copy=><ul key={copy} className={styles.paymentGroup} aria-hidden={copy===1?true:undefined}>
+              {([['visa','Visa'],['48','Mastercard'],['amex','American Express'],['pix','Pix'],['boleto','Boleto'],['gpay','Google Pay'],['paypal','PayPal']] as const).map(([file,label])=><li key={file}><img src={`/home-trust/payments/${file}.png`} alt={label} width="96" height="48" loading="lazy"/></li>)}
+            </ul>)}
+          </div>
+        </div>
+      </section>
+      <section className={`${styles.section} ${styles.securitySection}`} aria-labelledby="seguranca-titulo">
+        <div><p className={styles.kicker}>Segurança e confiança</p><h2 id="seguranca-titulo">Mais tranquilidade em cada etapa.</h2><p className={styles.trustCopy}>Consulte nossa política de privacidade e fale diretamente com o suporte sempre que precisar.</p><Link href="/privacidade">Política de privacidade ↗</Link></div>
+        <div className={styles.securityBadges}><div><img src="/home-trust/security/compra%20segura.png" alt="Compra segura" width="160" height="56" loading="lazy"/></div><div><img src="/home-trust/security/privacidade%20protegida.png" alt="Privacidade protegida" width="160" height="56" loading="lazy"/></div></div>
+      </section>
     </main>
     <footer className={styles.footer}><Logo /><nav aria-label="Rodapé"><a href="mailto:empresaalob@gmail.com">Contato</a><Link href="/termos">Termos de uso</Link><Link href="/privacidade">Privacidade</Link></nav></footer>
   </div>
