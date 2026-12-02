@@ -34,7 +34,7 @@ import {
   Magnet,
 } from 'lucide-react'
 import { toast } from 'sonner'
-import { useDeleteScene, useReorderScenes, useInsertScene, useSplitScene, useUndoSplitScene, type AutoAssembleMode, usePatchScene } from '@/lib/hooks/useScenes'
+import { toSceneInput, useDeleteScene, useReorderScenes, useInsertScene, useSplitScene, useUndoSplitScene, type AutoAssembleMode, usePatchScene } from '@/lib/hooks/useScenes'
 import { newClipId, type Tracks } from '@/lib/hooks/useTracks'
 import { useSFXManifest } from '@/hooks/useSFXManifest'
 import { Button } from '@/components/ui/button'
@@ -1380,6 +1380,38 @@ export function Timeline({
     toast.success('Corte refeito', { description: 'Ctrl+Z para desfazer' })
   }, [cutHistory, cutHistoryIndex, scenes, patchScene, splitScene, undoSplit.isPending, projectId, select, deleteScene, selection, insertScene.isPending, tracks])
 
+  const sceneClipboard = useRef<{ projectId: string; scene: Scene } | null>(null)
+  const pastingScene = useRef(false)
+  const pasteScene = useCallback(async () => {
+    const copied = sceneClipboard.current
+    if (!copied || copied.projectId !== projectId || pastingScene.current || busy || insertScene.isPending) return
+    pastingScene.current = true
+    try {
+      await patchScene.flush(true)
+      const selectedIndex = selection?.kind === 'scene' ? scenes.findIndex(scene => scene.id === selection.id) : -1
+      const index = selectedIndex >= 0 ? selectedIndex + 1 : scenes.length
+      const input = toSceneInput(copied.scene)
+      const created = await insertScene.mutateAsync({ projectId, scenes, index, input: {
+        ...input,
+        image_asset_id: input.image_asset_id ?? undefined,
+        video_asset_id: input.video_asset_id ?? undefined,
+        audio_asset_id: input.audio_asset_id ?? undefined,
+        audio_start: input.audio_start ?? undefined,
+        audio_duration: input.audio_duration ?? undefined,
+        animation_type: input.animation_type ?? undefined,
+        transition_in: input.transition_in ?? undefined,
+        ...(copied.scene.section_index != null ? { section_index: copied.scene.section_index } : {}),
+        ...(copied.scene.image_prompt != null ? { image_prompt: copied.scene.image_prompt } : {}),
+        ...(copied.scene.video_prompt != null ? { video_prompt: copied.scene.video_prompt } : {}),
+        metadata: { ...input.metadata, sub: subId },
+      } })
+      select({ kind: 'scene', id: created.id })
+      toast.success('Cena duplicada')
+    } catch (error) {
+      toast.error('Não foi possível colar a cena', { description: error instanceof Error ? error.message : undefined })
+    } finally { pastingScene.current = false }
+  }, [projectId, busy, insertScene, patchScene, selection, scenes, subId, select])
+
   // Keyboard shortcuts for undo/redo and split
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -1403,6 +1435,14 @@ export function Timeline({
           if (destination) onSeek(destination.start)
           return
         }
+      }
+      if ((e.ctrlKey || e.metaKey) && key === 'c' && selection?.kind === 'scene') {
+        const scene = scenes.find(item => item.id === selection.id)
+        if (scene) { e.preventDefault(); sceneClipboard.current = { projectId, scene: structuredClone(scene) }; toast.success('Cena copiada') }
+        return
+      }
+      if ((e.ctrlKey || e.metaKey) && key === 'v' && sceneClipboard.current?.projectId === projectId) {
+        e.preventDefault(); void pasteScene(); return
       }
       if ((e.ctrlKey || e.metaKey) && key === 'a' && timeline.length) { e.preventDefault(); selectAllScenes(timeline[0].scene.id); return }
       // Undo: Ctrl+Z
@@ -1430,7 +1470,7 @@ export function Timeline({
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [handleSplitAtPlayhead, handleUndo, handleRedo, fps, onSeek, timeline, total, selection, scenes, onEditScene, selectAllScenes])
+  }, [handleSplitAtPlayhead, handleUndo, handleRedo, fps, onSeek, timeline, total, selection, scenes, onEditScene, selectAllScenes, projectId, pasteScene])
 
   return (
     <div className="flex h-full flex-col bg-surface-1">
