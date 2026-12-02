@@ -47,7 +47,8 @@ export function AssetLibrary({ projectId, sequenceId, referencedAssetIds, onSele
   const deleteAsset = useDeleteAsset()
   const repairThumbnails = useBatchRegenerateThumbnails()
   const [selected, setSelected] = useState<string[]>([])
-  useEffect(() => { setSelected([]) }, [projectId, sequenceId])
+  const [selectionMode, setSelectionMode] = useState(false)
+  useEffect(() => { setSelected([]); setSelectionMode(false) }, [projectId, sequenceId])
   const toggle = (id: string) => setSelected(previous => previous.includes(id) ? previous.filter(x => x !== id) : [...previous, id])
   const [activeTab, setActiveTab] = useState<AssetType | 'all'>('all')
   const [showUpload, setShowUpload] = useState<AssetType | null>(null)
@@ -80,7 +81,6 @@ export function AssetLibrary({ projectId, sequenceId, referencedAssetIds, onSele
       <div className="space-y-3 border-b border-border p-3">
         <div className="flex items-center justify-between">
           <h2 className="font-display text-[15px] font-bold">Mídias</h2>
-          <span className="eyebrow" title="Arraste clipes, imagens e áudios pra timeline">arraste → timeline</span>
         </div>
 
         <div className="grid grid-cols-4 gap-1.5">
@@ -100,6 +100,7 @@ export function AssetLibrary({ projectId, sequenceId, referencedAssetIds, onSele
           ))}
         </div>
 
+        <div className="flex items-center gap-4">
         <button type="button" disabled={(!projectAssets.length && !emptyScenes.length) || deletingProjectMedia || deleteAsset.isPending} className="flex items-center gap-1 text-xs text-muted-foreground hover:text-destructive disabled:opacity-50" onClick={async () => {
           const ok = await confirmDialog({ title: projectAssets.length ? `Excluir todas as ${projectAssets.length} mídias?` : 'Remover as cenas sem mídia?',
             description: 'Os arquivos serão removidos da biblioteca. As cenas sem vídeo ou imagem desta sequência também serão removidas da timeline. Esta ação não pode ser desfeita.', confirmLabel: 'Excluir todas', tone: 'danger' })
@@ -118,7 +119,9 @@ export function AssetLibrary({ projectId, sequenceId, referencedAssetIds, onSele
           }
           catch (error) { toast.error(`Não foi possível excluir todas. ${removed} mídia(s) removida(s).`, { description: error instanceof Error ? error.message : undefined }) }
           finally { setDeletingProjectMedia(false) }
-        }}><Trash2 className="h-3.5 w-3.5" /> Excluir mídias do projeto</button>
+        }}><Trash2 className="h-3.5 w-3.5" /> Excluir</button>
+        <button type="button" aria-pressed={selectionMode} className={cn('text-xs', selectionMode ? 'text-primary' : 'text-muted-foreground hover:text-foreground')} onClick={() => { setSelectionMode(value => !value); setSelected([]) }}>{selectionMode ? 'Cancelar seleção' : 'Selecionar'}</button>
+        </div>
 
         {(assets || []).some(asset => asset.project_id === projectId && (asset.type === 'video' || asset.type === 'image') && !asset.metadata?.thumbnail) && <button type="button" disabled={repairThumbnails.isPending} className="text-left text-xs text-primary disabled:opacity-50" onClick={async () => {
           const id = toast.loading('Gerando miniaturas ausentes…')
@@ -129,8 +132,8 @@ export function AssetLibrary({ projectId, sequenceId, referencedAssetIds, onSele
           } catch (error) { toast.error('Não foi possível recuperar as miniaturas.', { id, description: error instanceof Error ? error.message : undefined }) }
         }}>{repairThumbnails.isPending ? 'Gerando miniaturas…' : 'Recuperar miniaturas ausentes'}</button>}
 
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <button type="button" onClick={() => setSelected(filtered.map(a => a.id))} disabled={!filtered.length}>Selecionar visíveis</button>
+        {selectionMode && <div className="flex flex-wrap items-center gap-2 text-xs">
+          <button type="button" onClick={() => setSelected(filtered.map(a => a.id))} disabled={!filtered.length}>Selecionar tudo</button>
           {selected.length > 0 && <><button type="button" onClick={() => setSelected([])}>Limpar seleção</button><button type="button" disabled={deleteAsset.isPending} className="text-destructive" onClick={async () => {
             const targets = sorted.filter(a => selected.includes(a.id))
             if (!targets.length) return
@@ -140,7 +143,7 @@ export function AssetLibrary({ projectId, sequenceId, referencedAssetIds, onSele
             catch (error) { toast.error(error instanceof Error ? error.message : 'Falha ao excluir mídias') }
             finally { setSelected(previous => previous.filter(id => !removed.includes(id))); if (previewId && removed.includes(previewId)) setPreviewId(null) }
           }}>Excluir selecionadas ({selected.length})</button></>}
-        </div>
+        </div>}
         <div className="flex gap-1 rounded-lg bg-surface-0 p-1" role="tablist" aria-label="Filtrar mídias">
           {tabs.map((t) => (
             <button
@@ -229,8 +232,8 @@ export function AssetLibrary({ projectId, sequenceId, referencedAssetIds, onSele
         ) : (
           <div className="grid grid-cols-2 gap-2">
             {filtered.map((asset) => (
-              <div key={asset.id} className={cn('relative rounded-lg', selected.includes(asset.id) && 'ring-2 ring-brand-cyan')} onClickCapture={e => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); e.stopPropagation(); toggle(asset.id) } }}>
-              <input type="checkbox" aria-label={`Selecionar ${asset.filename}`} checked={selected.includes(asset.id)} onClick={e => e.stopPropagation()} onChange={() => toggle(asset.id)} className="absolute right-2 top-10 z-20 h-4 w-4 accent-primary" />
+              <div key={asset.id} className={cn('relative rounded-lg', selected.includes(asset.id) && 'ring-2 ring-brand-cyan')} onClickCapture={e => { if (selectionMode && !(e.target instanceof HTMLInputElement)) { e.preventDefault(); e.stopPropagation(); toggle(asset.id) } }}>
+              {selectionMode && <input type="checkbox" aria-label={`Selecionar ${asset.filename}`} checked={selected.includes(asset.id)} onClick={e => e.stopPropagation()} onChange={() => toggle(asset.id)} className="absolute right-2 top-10 z-20 h-4 w-4 accent-primary" />}
               <AssetCard asset={asset} onPreview={(a) => setPreviewId(a.id)} onDelete={(a) => { if (a.id === previewId) setPreviewId(null); deleteAsset.mutate(a) }} onSelect={(a) => { if (a.type === 'video') setPreviewId(a.id); onSelectAsset?.(a) }} />
               </div>
             ))}

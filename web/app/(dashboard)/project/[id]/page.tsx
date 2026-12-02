@@ -401,7 +401,16 @@ export default function ProjectPage({ params }: ProjectPageProps) {
           <LogoMark className="h-7 w-7" />
           <div className="min-w-0">
             <p className="eyebrow !text-[9px]">SyncExpress</p>
-            <h1 className="truncate font-display text-[15px] font-bold leading-tight">{project.title}<span className="mx-2 text-muted-foreground">/</span><span className="text-primary">{tracks.sub.name}</span></h1>
+            <h1 className="truncate font-display text-[15px] font-bold leading-tight"><button type="button" disabled={savingNavigation} className="hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" onClick={async () => {
+              setSavingNavigation(true)
+              try {
+                await flushEditorSaves(id)
+                router.push(`/project/${id}/sequences`)
+              } catch {
+                toast.error('Não foi possível salvar a edição. Tente novamente antes de sair.')
+                setSavingNavigation(false)
+              }
+            }}>{project.title}</button><span className="mx-2 text-muted-foreground">/</span><span className="text-primary">{tracks.sub.name}</span></h1>
           </div>
         </div>
         <div className="flex items-center gap-2">

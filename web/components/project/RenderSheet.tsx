@@ -48,6 +48,7 @@ export function RenderSheet({ open, onOpenChange, projectTitle, timelines, activ
   const [progress, setProgress] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const [resultUrl, setResultUrl] = useState<string | null>(null)
+  const [resultFilename, setResultFilename] = useState('')
 
   const renderInput = useMemo<RenderInput>(() => ({
     timeline: chosen?.timeline || [],
@@ -61,6 +62,8 @@ export function RenderSheet({ open, onOpenChange, projectTitle, timelines, activ
   if (!chosen) return null
 
   const handleRender = async () => {
+    // Keep the sequence name attached to this render, including repeat downloads.
+    const filename = `${(chosen.name || projectTitle || 'Sequência').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').trim().replace(/[. ]+$/, '') || 'Sequência'}.mp4`
     setRendering(true)
     setProgress(0)
     setError(null)
@@ -86,11 +89,12 @@ export function RenderSheet({ open, onOpenChange, projectTitle, timelines, activ
       const blob = new Blob([mp4 as unknown as BlobPart], { type: 'video/mp4' })
       const url = URL.createObjectURL(blob)
       setResultUrl(url)
+      setResultFilename(filename)
 
       // Auto-download
       const a = document.createElement('a')
       a.href = url
-      a.download = `${projectTitle.replace(/[^a-z0-9]/gi, '_')}_${preset}.mp4`
+      a.download = filename
       a.click()
     } catch (err) {
       console.error('Render failed:', err)
@@ -183,7 +187,7 @@ export function RenderSheet({ open, onOpenChange, projectTitle, timelines, activ
               <Download className="h-4 w-4 text-green-500" />
               <AlertDescription className="text-foreground">
                 ✓ Vídeo pronto! O download começou automaticamente.{' '}
-                <a href={resultUrl} download className="font-medium underline hover:text-primary">
+                <a href={resultUrl} download={resultFilename} className="font-medium underline hover:text-primary">
                   Clique aqui se não iniciou
                 </a>
                 .

@@ -281,6 +281,24 @@ export function useUpdateAsset() {
   const queryClient = useQueryClient()
 
   return useMutation({
+    onMutate: async ({ id, patch }) => {
+      if (patch.is_favorite === undefined) return
+      await queryClient.cancelQueries({ queryKey: ['assets'] })
+      const previous = queryClient.getQueriesData<Asset[]>({ queryKey: ['assets'] })
+        .map(([key, assets]) => ({ key, favorite: assets?.find(asset => asset.id === id)?.is_favorite }))
+      // Reflect the click before waiting for the database and signed URLs.
+      queryClient.setQueriesData<Asset[]>({ queryKey: ['assets'] }, assets => assets?.map(asset =>
+        asset.id === id ? { ...asset, is_favorite: patch.is_favorite } : asset
+      ))
+      return { previous }
+    },
+    onError: (_, { id }, context) => {
+      context?.previous.forEach(({ key, favorite }) => {
+        queryClient.setQueryData<Asset[]>(key, assets => assets?.map(asset =>
+          asset.id === id ? { ...asset, is_favorite: favorite } : asset
+        ))
+      })
+    },
     mutationFn: async ({ id, patch }: { id: string; patch: Partial<Asset> }) => {
       console.log('[useUpdateAsset] Updating asset:', { id, patch })
       

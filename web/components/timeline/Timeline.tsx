@@ -237,6 +237,7 @@ function ClipBlock({ item, snapTo = [], pps, active, selected, dragging, onSelec
       draggable
       onClick={(e) => {
         e.stopPropagation()
+        e.currentTarget.focus({ preventScroll: true })
         onSelect(e.clientX)
       }}
       onDoubleClick={onEdit}
@@ -422,6 +423,7 @@ interface LaneClipProps {
   maxDuration?: number
   boundaryEnd?: number
   snapTo: number[]
+  onSnap?: (time: number | null) => void
   label: string
   meta: string
   tone: 'overlay' | 'audio' | 'adjust'
@@ -430,7 +432,7 @@ interface LaneClipProps {
   onCommit: (patch: { start: number; duration: number }) => void
 }
 
-function LaneClip({ id, start, duration, pps, selected, maxDuration, boundaryEnd, snapTo, label, meta, tone, thumb, onSelect, onCommit, ducking }: LaneClipProps) {
+function LaneClip({ id, start, duration, pps, selected, maxDuration, boundaryEnd, snapTo, onSnap, label, meta, tone, thumb, onSelect, onCommit, ducking }: LaneClipProps) {
   const [draft, setDraft] = useState<{ start: number; duration: number } | null>(null)
   const s = draft?.start ?? start
   const d = draft?.duration ?? duration
@@ -451,9 +453,10 @@ function LaneClip({ id, start, duration, pps, selected, maxDuration, boundaryEnd
     if (e.button !== 0) return
     e.stopPropagation()
     e.preventDefault()
+    const el = e.currentTarget as HTMLElement
+    el.focus({ preventScroll: true })
     onSelect()
     const x0 = e.clientX
-    const el = e.currentTarget as HTMLElement
     el.setPointerCapture(e.pointerId)
     let latest = { start, duration }
     const move = (ev: PointerEvent) => {
@@ -473,12 +476,17 @@ function LaneClip({ id, start, duration, pps, selected, maxDuration, boundaryEnd
         latest = { start, duration: nd }
       }
       setDraft(latest)
+      if (tone === 'audio') {
+        const edges = mode === 'trim' ? [latest.start + latest.duration] : [latest.start, latest.start + latest.duration]
+        onSnap?.(snapTo.find(point => edges.some(edge => Math.abs(point - edge) < 0.000001)) ?? null)
+      }
     }
     const up = () => {
       el.removeEventListener('pointermove', move)
       el.removeEventListener('pointerup', up)
       el.removeEventListener('pointercancel', up)
       setDraft(null)
+      onSnap?.(null)
       if (latest.start !== start || latest.duration !== duration) onCommit(latest)
     }
     el.addEventListener('pointermove', move)
@@ -517,7 +525,8 @@ function LaneClip({ id, start, duration, pps, selected, maxDuration, boundaryEnd
       }}
       title={`${label} · ${d.toFixed(2)}s · arraste pra mover, puxe a borda direita pra cortar (setas: ajuste fino)`}
       className={cn(
-        'group relative cursor-grab touch-none overflow-hidden rounded-lg shadow-md transition-all duration-150 active:cursor-grabbing active:shadow-xl',
+        'group relative cursor-grab touch-none overflow-hidden shadow-md active:cursor-grabbing active:shadow-xl',
+        tone === 'audio' ? 'rounded-sm transition-colors' : 'rounded-lg transition-all duration-150',
         tone === 'overlay'
           ? 'bg-gradient-to-br from-violet-500/40 via-purple-500/30 to-violet-600/40 border border-violet-400/50'
           : tone === 'adjust'
@@ -530,9 +539,9 @@ function LaneClip({ id, start, duration, pps, selected, maxDuration, boundaryEnd
         position: 'absolute',
         top: 4,
         bottom: 4,
-        left: s * pps + 2, 
-        width: width - 4,
-        minWidth: 4
+        left: s * pps + (tone === 'audio' ? 0 : 2),
+        width: tone === 'audio' ? d * pps : width - 4,
+        minWidth: tone === 'audio' ? 1 : 4
       }}
       data-id={id}
     >
@@ -657,6 +666,7 @@ export function Timeline({
   const content = useRef<HTMLDivElement>(null)
   const [viewport, setViewport] = useState(800)
   const [magnetEnabled, setMagnetEnabled] = useState(true)
+  const [audioSnapGuide, setAudioSnapGuide] = useState<number | null>(null)
 
   // Undo/Redo history for cuts
   const [cutHistory, setCutHistory] = useState<Array<{ sceneId: string; beforeDuration: number; afterDuration: number; beforeTrim: number; afterTrim: number; narrationSplit?: { before: NarrationSegment[]; after: NarrationSegment[] }; audioSplit?: { original: AudioClip; parts: [AudioClip, AudioClip] }; split?: { original: Scene; right: Scene; rate: number }; sceneEdit?: { before: Partial<Scene>; after: Partial<Scene> }; sceneEdits?: ScenePropertyEdit[]; crop?: { id: string; before: Partial<OverlayClip>; after: Partial<OverlayClip> }; deletion?: { scene: Scene; index: number; previousId?: string; nextId?: string } }>>([])
@@ -1503,7 +1513,7 @@ export function Timeline({
             </span>
           )}
         </div>
-        <div className="flex items-center gap-1.5">
+        <div role="toolbar" aria-label="Ferramentas da timeline" className="flex flex-wrap items-center gap-1 [&_button]:h-7 [&_button]:px-2 [&_button]:text-[11px] [&_button_svg]:h-3.5 [&_button_svg]:w-3.5 [&_button[aria-label]]:min-w-7">
           <div className="flex items-center rounded-md border border-border" role="group" aria-label="Histórico de cortes">
             <Button variant="ghost" size="icon" className="h-8 w-8" onClick={handleUndo} disabled={busy || splitScene.isPending || undoSplit.isPending || deleteScene.isPending || insertScene.isPending || cutHistoryIndex < 0} aria-label="Desfazer edição" title="Desfazer edição (Ctrl+Z)"><Undo2 /></Button>
             <Button variant="ghost" size="icon" className="h-8 w-8" onClick={handleRedo} disabled={busy || splitScene.isPending || undoSplit.isPending || deleteScene.isPending || insertScene.isPending || cutHistoryIndex >= cutHistory.length - 1} aria-label="Refazer edição" title="Refazer edição (Ctrl+Y ou Ctrl+Shift+Z)"><Redo2 /></Button>
@@ -1698,6 +1708,7 @@ export function Timeline({
                         meta={look?.capcutFilter ? 'filtro CapCut' : ''}
                         selected={isSelected('adjust', a.id)}
                         snapTo={snapWithPlayhead()}
+                        onSnap={setAudioSnapGuide}
                         onSelect={() => select({ kind: 'adjust', id: a.id })}
                         onCommit={(p) => tracks.updateAdjust(a.id, p)}
                       />
@@ -1732,6 +1743,7 @@ export function Timeline({
                         selected={isSelected('overlay', o.id) || !!(o.assembly_bar && selection?.kind === 'overlay' && overlays.some(x => x.id === selection.id && x.assembly_bar && x.asset_id === o.asset_id && Math.abs(x.start - o.start) < 0.001 && Math.abs(x.duration - o.duration) < 0.001))}
                         maxDuration={undefined}
                         snapTo={snapWithPlayhead()}
+                        onSnap={setAudioSnapGuide}
                         onSelect={() => select({ kind: 'overlay', id: o.id })}
                         onCommit={(p) => tracks.updateOverlay(o.id, p)}
                       />
@@ -1805,6 +1817,7 @@ export function Timeline({
                         selected={isSelected('overlay', o.id)}
                         maxDuration={o.kind === 'video' ? sourceMax(o.asset_id, o.speed) : undefined}
                         snapTo={snapWithPlayhead()}
+                        onSnap={setAudioSnapGuide}
                         onSelect={() => select({ kind: 'overlay', id: o.id })}
                         onCommit={(p) => {
                           const pair = o.assembly_bar && overlays.find(x => x.id !== o.id && x.assembly_bar && x.assembly_bar !== o.assembly_bar && x.asset_id === o.asset_id && Math.abs(x.start - o.start) < 0.001 && Math.abs(x.duration - o.duration) < 0.001)
@@ -1949,10 +1962,10 @@ export function Timeline({
                           }
                         }}
                         className={cn(
-                          'absolute inset-y-0 cursor-pointer overflow-hidden rounded-md border bg-brand-cyan/20',
+                          'absolute inset-y-0 cursor-pointer overflow-hidden rounded-sm border bg-brand-cyan/20',
                           sel ? 'z-10 border-brand-cyan ring-1 ring-brand-cyan' : 'border-brand-cyan/50 hover:border-brand-cyan'
                         )}
-                        style={{ left: seg.start * scale, width: w - 2 }}
+                        style={{ left: seg.start * scale, width: w }}
                         title={a?.filename}
                       >
                         <Waveform seed={seg.asset_id} width={w} className="bg-brand-cyan/80" />
@@ -1993,6 +2006,7 @@ export function Timeline({
                         selected={isSelected('audio', c.id)}
                         maxDuration={sourceMax(c.asset_id, c.speed, c.in_point)}
                         snapTo={snapWithPlayhead()}
+                        onSnap={setAudioSnapGuide}
                         onSelect={() => select({ kind: 'audio', id: c.id })}
                         onCommit={(p) => tracks.updateAudio(c.id, p)}
                       />
@@ -2030,6 +2044,7 @@ export function Timeline({
                         selected={isSelected('audio', c.id)}
                         maxDuration={sourceMax(c.asset_id, c.speed, c.in_point)}
                         snapTo={snapWithPlayhead()}
+                        onSnap={setAudioSnapGuide}
                         onSelect={() => select({ kind: 'audio', id: c.id })}
                         onCommit={(p) => tracks.updateAudio(c.id, p)}
                       />
@@ -2038,6 +2053,11 @@ export function Timeline({
                   {dropHint?.lane === 'sfx' && <DropMarker x={dropHint.time * scale} />}
                 </div>
 
+                {audioSnapGuide !== null && magnetEnabled && (
+                  <div aria-hidden className="pointer-events-none absolute inset-y-0 z-40 w-px bg-blue-400 shadow-[0_0_8px_#60a5fa]" style={{ left: audioSnapGuide * scale }}>
+                    <Magnet className="absolute -left-2 top-0 h-4 w-4 rounded-sm bg-blue-500 p-0.5 text-white" />
+                  </div>
+                )}
                 <Playhead pps={scale} scroller={scroller} onGrab={startScrub} />
               </div>
             </div>
