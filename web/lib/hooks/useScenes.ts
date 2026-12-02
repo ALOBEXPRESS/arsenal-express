@@ -98,6 +98,30 @@ export function useDeleteScene() {
   })
 }
 
+/** Remove persisted media-less rows left after deleting files, scoped to one sequence. */
+export function useDeleteEmptyScenes() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ projectId, subId }: { projectId: string; subId?: string }) => {
+      const { data, error } = await supabase.from('scenes').select('*').eq('project_id', projectId)
+        .is('video_asset_id', null).is('image_asset_id', null)
+      if (error) throw error
+      const rows = subId ? scenesOf(data as Scene[], subId) : data as Scene[]
+      if (!rows.length) return []
+      const { data: removed, error: deleteError } = await supabase.from('scenes').delete()
+        .eq('project_id', projectId).in('id', rows.map(scene => scene.id))
+        .is('video_asset_id', null).is('image_asset_id', null).select('id')
+      if (deleteError) throw deleteError
+      return (removed || []).map(scene => scene.id as string)
+    },
+    onSuccess: async (ids, { projectId }) => {
+      await queryClient.cancelQueries({ queryKey: ['scenes', projectId] })
+      queryClient.setQueryData<Scene[]>(['scenes', projectId], old => old?.filter(scene => !ids.includes(scene.id)))
+    },
+    onSettled: (_, __, { projectId }) => queryClient.invalidateQueries({ queryKey: ['scenes', projectId] }),
+  })
+}
+
 async function persistOrder(projectId: string, scenes: Scene[]) {
   // Preferred: one atomic UPDATE in Postgres (deferrable unique)
   const { missing } = await callRpc(supabase, 'reorder_scenes', {

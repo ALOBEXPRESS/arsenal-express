@@ -13,7 +13,7 @@ import { confirmDialog } from '@/components/ui/confirm'
 import { isNarrationFilename } from '@/lib/narrationFilename'
 import { toast } from 'sonner'
 import { assetInSequence } from '@/lib/subprojects'
-import { useInsertScene } from '@/lib/hooks/useScenes'
+import { useDeleteEmptyScenes, useInsertScene, useScenes } from '@/lib/hooks/useScenes'
 import { useQueryClient } from '@tanstack/react-query'
 import { scenesOf } from '@/lib/subprojects'
 import type { Scene } from '@/types/project'
@@ -37,6 +37,11 @@ const UPLOAD_COPY: Record<AssetType, { title: string; text: string }> = {
 export function AssetLibrary({ projectId, sequenceId, referencedAssetIds, onSelectAsset, onNarrationAsset, onArchive }: AssetLibraryProps) {
   const cache = useQueryClient()
   const insertScene = useInsertScene()
+  const deleteEmptyScenes = useDeleteEmptyScenes()
+  const { data: scenes = [] } = useScenes(projectId)
+  const emptyScenes = (sequenceId ? scenesOf(scenes, sequenceId) : scenes)
+    .filter(scene => !scene.video_asset_id && !scene.image_asset_id)
+  const [deletingProjectMedia, setDeletingProjectMedia] = useState(false)
   const { data: assets, isLoading } = useAssets(projectId)
   const uploadAsset = useUploadAsset()
   const deleteAsset = useDeleteAsset()
@@ -95,12 +100,24 @@ export function AssetLibrary({ projectId, sequenceId, referencedAssetIds, onSele
           ))}
         </div>
 
-        <button type="button" disabled={!projectAssets.length || deleteAsset.isPending} className="flex items-center gap-1 text-xs text-muted-foreground hover:text-destructive disabled:opacity-50" onClick={async () => {
-          const ok = await confirmDialog({ title: `Excluir todas as ${projectAssets.length} mídias?`, description: 'Os arquivos serão removidos da biblioteca e cenas que os usam ficarão sem mídia. Esta ação não pode ser desfeita.', confirmLabel: 'Excluir todas', tone: 'danger' })
+        <button type="button" disabled={(!projectAssets.length && !emptyScenes.length) || deletingProjectMedia || deleteAsset.isPending} className="flex items-center gap-1 text-xs text-muted-foreground hover:text-destructive disabled:opacity-50" onClick={async () => {
+          const ok = await confirmDialog({ title: projectAssets.length ? `Excluir todas as ${projectAssets.length} mídias?` : 'Remover as cenas sem mídia?',
+            description: 'Os arquivos serão removidos da biblioteca. As cenas sem vídeo ou imagem desta sequência também serão removidas da timeline. Esta ação não pode ser desfeita.', confirmLabel: 'Excluir todas', tone: 'danger' })
           if (!ok) return
+          setDeletingProjectMedia(true)
           let removed = 0
-          try { for (const asset of projectAssets) { await deleteAsset.mutateAsync(asset); removed++ } setPreviewId(null); toast.success(`${removed} mídias excluídas`) }
+          try {
+            let failure: unknown
+            try { for (const asset of projectAssets) { await deleteAsset.mutateAsync(asset); removed++ } }
+            catch (error) { failure = error }
+            await deleteEmptyScenes.mutateAsync({ projectId, subId: sequenceId })
+            if (failure) throw failure
+            setPreviewId(null)
+            setSelected([])
+            toast.success('Mídias e cenas vazias removidas')
+          }
           catch (error) { toast.error(`Não foi possível excluir todas. ${removed} mídia(s) removida(s).`, { description: error instanceof Error ? error.message : undefined }) }
+          finally { setDeletingProjectMedia(false) }
         }}><Trash2 className="h-3.5 w-3.5" /> Excluir mídias do projeto</button>
 
         {(assets || []).some(asset => asset.project_id === projectId && (asset.type === 'video' || asset.type === 'image') && !asset.metadata?.thumbnail) && <button type="button" disabled={repairThumbnails.isPending} className="text-left text-xs text-primary disabled:opacity-50" onClick={async () => {
