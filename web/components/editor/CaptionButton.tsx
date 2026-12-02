@@ -4,7 +4,7 @@ import {transcribeAsset} from '@/lib/transcription'
 import {Button} from '@/components/ui/button'
 import {toast} from 'sonner'
 import {confirmDialog} from '@/components/ui/confirm'
-import {captionCues,captionOverlay,type TranscriptSegment,type CaptionSource} from '@/lib/captions'
+import {captionCues,captionOverlay,sequenceCaptionSources,type TranscriptSegment,type CaptionSource} from '@/lib/captions'
 import type {TimedScene} from '@/lib/timeline'
 import type {Tracks} from '@/lib/hooks/useTracks'
 export function CaptionButton({tracks,timeline}:{tracks:Tracks;timeline:TimedScene[]}){
@@ -18,7 +18,10 @@ export function CaptionButton({tracks,timeline}:{tracks:Tracks;timeline:TimedSce
  const end=timeline.reduce((m,t)=>Math.max(m,t.start+t.duration),0)
  if(!end){toast.error('Adicione cenas antes de gerar legendas.');return}
  const narration=tracks.narrationTrack
- const sources:CaptionSource[]=narration.length?narration.map(n=>({assetId:n.asset_id,start:n.start,duration:n.duration,offset:n.in_point||0,rate:n.speed||1})):timeline.filter(t=>t.videoAsset).map(t=>({assetId:t.videoAsset!.id,start:t.start,duration:t.duration,offset:t.trim,rate:t.rate}))
+ const sources:CaptionSource[]=sequenceCaptionSources(
+ timeline.filter(t=>t.videoAsset).map(t=>({assetId:t.videoAsset!.id,start:t.start,duration:t.duration,offset:t.trim,rate:t.rate})),
+ narration.filter(n=>(n.volume??1)>0).map(n=>({assetId:n.asset_id,start:n.start,duration:n.duration,offset:n.in_point||0,rate:n.speed||1}))
+ )
  if(!sources.length){toast.error('Adicione uma narração ou vídeos com áudio.');return}
  if(tracks.overlays.some(o=>o.auto_caption)&&!await confirmDialog({title:'Gerar legendas novamente?',description:'Substitui apenas as legendas automáticas desta sequência. Textos e barras existentes serão preservados.',confirmLabel:'Gerar legendas'}))return
  setBusy(true)

@@ -1,6 +1,24 @@
 import type {OverlayClip} from '@/types/project'
 export interface TranscriptSegment{start:number;end:number;text:string}
 export interface CaptionSource{assetId:string;start:number;duration:number;offset:number;rate:number}
+/** Narration takes priority only where it exists; other scenes keep their own speech. */
+export function sequenceCaptionSources(videos:CaptionSource[],narration:CaptionSource[]):CaptionSource[]{
+ const uncovered=videos.flatMap(video=>{
+   let ranges=[{start:video.start,end:video.start+video.duration}]
+   for(const voice of narration){
+     const end=voice.start+voice.duration
+     ranges=ranges.flatMap(range=>{
+       if(end<=range.start||voice.start>=range.end)return [range]
+       const parts=[]
+       if(voice.start>range.start)parts.push({start:range.start,end:voice.start})
+       if(end<range.end)parts.push({start:end,end:range.end})
+       return parts
+     })
+   }
+   return ranges.filter(range=>range.end>range.start).map(range=>({...video,start:range.start,duration:range.end-range.start,offset:video.offset+(range.start-video.start)*video.rate}))
+ })
+ return [...narration,...uncovered].sort((a,b)=>a.start-b.start)
+}
 export function captionCues(segments:TranscriptSegment[],source:CaptionSource,end:number){
  return segments.flatMap(segment=>{
  const words=segment.text.trim().split(/\s+/).filter(Boolean),cues:{start:number;duration:number;text:string}[]=[]
