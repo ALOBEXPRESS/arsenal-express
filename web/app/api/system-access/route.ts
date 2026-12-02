@@ -16,9 +16,9 @@ export async function GET() {
   if (response) return response
   const { data, error } = await client.from('system_access_allowlist').select('email,is_enabled,authorized_at,revoked_at').order('authorized_at', { ascending: false })
   if (error) return NextResponse.json({ error: 'Não foi possível carregar as autorizações.' }, { status: 503 })
-  const { data: requests, error: requestsError } = await client.from('system_access_requests').select('id,email,name,status,created_at,requested_plan').order('created_at', { ascending: false }).limit(200)
+  const { data: requests, error: requestsError } = await client.from('system_access_requests').select('*').order('created_at', { ascending: false }).limit(200)
   if (requestsError) return NextResponse.json({error:'Não foi possível carregar os pedidos.'},{status:503})
-  return NextResponse.json({ entries: data, requests }, { headers: { 'Cache-Control': 'private, no-store' } })
+  return NextResponse.json({ entries: data || [], requests: (requests || []).map(request => ({ id: request.id, email: request.email, name: request.name, status: request.status, created_at: request.created_at, requested_plan: request.requested_plan ?? null })) }, { headers: { 'Cache-Control': 'private, no-store' } })
 }
 
 export async function POST(request: Request) {

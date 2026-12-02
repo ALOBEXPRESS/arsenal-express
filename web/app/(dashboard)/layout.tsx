@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import Link from "next/link";
 import { LogOut } from "lucide-react";
+import { SettingsMenu } from "@/components/SettingsMenu";
 import { Logo } from "@/components/brand/Logo";
 
 export default async function DashboardLayout({
@@ -32,15 +33,15 @@ export default async function DashboardLayout({
     <div className="flex min-h-screen flex-col bg-surface-0">
       <header className="border-b border-border bg-surface-1/80 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-3">
-          <Link href="/" aria-label="Arsenal Express — início">
+          <Link href="/dashboard" aria-label="Arsenal Express — dashboard">
             <Logo />
           </Link>
-          <div className="flex items-center gap-4">
-            <Link href="/settings/api-keys" className="rounded-md px-3 py-2 text-sm text-muted-foreground hover:text-foreground">Chaves de API</Link>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <SettingsMenu isAdmin={!!systemAccess?.isAdmin} />
             <Link href="/tiktok" className="rounded-md px-3 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground">
               TikTok
             </Link>
-            {systemAccess?.isAdmin && <Link href="/admin/users" className="rounded-md px-3 py-2 text-sm text-primary">Autorizar acessos</Link>}
+
             <span className="hidden font-mono text-xs text-muted-foreground sm:inline">{user.email}</span>
             <form action={handleSignOut}>
               <button

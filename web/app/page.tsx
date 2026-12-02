@@ -1,9 +1,9 @@
 import Link from 'next/link'
 import { ArrowRight, CalendarClock, Check, Clapperboard } from 'lucide-react'
 import { Logo } from '@/components/brand/Logo'
+import {HomeLogoLink} from '@/components/brand/HomeLogoLink'
 import { PLAN_IDS, PLANS } from '@/lib/subscription-plans'
 import { HomeHero } from './HomeHero'
-import { ProExample } from './ProExample'
 import styles from './home.module.css'
 
 const upcoming = [
@@ -27,7 +27,7 @@ export default function Home() {
   return <div className={styles.home}>
     <a className={styles.skip} href="#conteudo">Ir para o conteúdo</a>
     <header className={styles.header}><div className={styles.nav}>
-      <Link href="/" aria-label="Arsenal Express — início"><Logo /></Link>
+      <HomeLogoLink />
       <nav aria-label="Navegação principal"><a className={styles.sectionLink} href="#recursos">Recursos</a><a href="#planos">Planos</a><Link className={styles.login} href="/login">Entrar ↗</Link></nav>
     </div></header>
     <main id="conteudo" className={styles.wrap}>
@@ -41,7 +41,6 @@ export default function Home() {
       </section>
       <section id="planos" className={styles.section}>
         <p className={styles.kicker}>Assinatura mensal</p><h2>Escolha seu plano.</h2>
-        <ProExample />
         <div className={styles.plans}>{PLAN_IDS.map(id => {
           const plan = PLANS[id]
           return <article key={id} className={`${styles.plan} ${id === 'pro' ? styles.pro : ''}`}>

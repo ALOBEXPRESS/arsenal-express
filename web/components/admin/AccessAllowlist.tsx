@@ -13,13 +13,14 @@ export function AccessAllowlist() {
   const [email, setEmail] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [loading, setLoading] = useState(true)
   const load = async () => {
     const response = await fetch('/api/system-access', { cache: 'no-store' })
     const data = await response.json()
     if (!response.ok) throw new Error(data.error || 'Falha ao carregar acessos.')
-    setEntries(data.entries); setRequests(data.requests)
+    setEntries(data.entries || []); setRequests(data.requests || []); setError('')
   }
-  useEffect(() => { load().catch(error => setError(error.message)) }, [])
+  useEffect(() => { load().catch(error => setError(error.message)).finally(() => setLoading(false)) }, [])
   const change = async (target: string, action: 'grant' | 'revoke') => {
     setBusy(true)
     setError('')
@@ -40,7 +41,7 @@ export function AccessAllowlist() {
   }
   return <div className="mx-auto max-w-3xl space-y-6">
     <div><h1 className="text-2xl font-bold">Acesso ao sistema</h1><p className="mt-2 text-sm text-muted-foreground">Revise as solicitações abaixo ou autorize um e-mail manualmente. Somente esses endereços poderão acessar o SyncExpress.</p></div>
-    <section className="space-y-3"><h2 className="text-lg font-semibold">Solicitações</h2>{requests.length===0&&<p className="text-sm text-muted-foreground">Nenhuma solicitação recebida.</p>}{requests.map(r=><div key={r.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-4"><div><p className="font-medium">{r.name}</p><p className="break-all text-sm">{r.email}</p>{r.requested_plan && <p className="text-sm">Plano solicitado · {PLANS[r.requested_plan].name}</p>}<p className="text-xs text-muted-foreground">{r.status==='pending'?'Pendente':r.status==='approved'?'Aprovado':'Recusado'}</p></div>{r.status==='pending'&&<div className="flex gap-2"><Button disabled={busy} onClick={()=>void review(r.id,'approve')}>Aprovar</Button><Button variant="outline" disabled={busy} onClick={()=>void review(r.id,'reject')}>Recusar</Button></div>}</div>)}</section>
+    <section className="space-y-3"><h2 className="text-lg font-semibold">Solicitações</h2>{loading&&<p className="text-sm text-muted-foreground">Carregando solicitações…</p>}{!loading&&!error&&requests.length===0&&<p className="text-sm text-muted-foreground">Nenhuma solicitação recebida.</p>}{requests.map(r=><div key={r.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-4"><div><p className="font-medium">{r.name}</p><p className="break-all text-sm">{r.email}</p>{r.requested_plan && <p className="text-sm">Plano solicitado · {PLANS[r.requested_plan].name}</p>}<p className="text-xs text-muted-foreground">{r.status==='pending'?'Pendente':r.status==='approved'?'Aprovado':'Recusado'}</p></div>{r.status==='pending'&&<div className="flex gap-2"><Button disabled={busy} onClick={()=>void review(r.id,'approve')}>Aprovar</Button><Button variant="outline" disabled={busy} onClick={()=>void review(r.id,'reject')}>Recusar</Button></div>}</div>)}</section>
     <form className="flex flex-wrap gap-3 rounded-xl border border-border bg-surface-1 p-5" onSubmit={event => { event.preventDefault(); void change(email, 'grant') }}>
       <label className="flex-1 space-y-2 text-sm">E-mail para autorizar<input className="block w-full rounded-md border border-border bg-input px-3 py-2" type="email" required maxLength={254} value={email} onChange={event => setEmail(event.target.value)} placeholder="pessoa@exemplo.com" /></label>
       <Button className="self-end" disabled={busy} type="submit">{busy ? 'Salvando…' : 'Autorizar e-mail'}</Button>
