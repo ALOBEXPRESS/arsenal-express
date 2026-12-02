@@ -1,4 +1,5 @@
 import { sceneMixVolume } from '@/lib/narrationMix'
+import { duckingRanges, musicAutomation } from '@/lib/audio/ducking'
 // CapCut (International) draft builder.
 // Output layout (one folder per project, dropped inside com.lveditor.draft):
 //   <Project>/draft_content.json   (Windows reads this)
@@ -36,7 +37,7 @@ export interface TimelineInput {
   name: string
   timeline: TimedScene[]
   textOverlays?: OverlayClip[]
-  narration: { asset: Asset; start: number; duration: number; volume?: number; speed?: number; in_point?: number }[]
+  narration: { asset: Asset; start: number; duration: number; volume?: number; speed?: number; in_point?: number; lane?: number }[]
   /** image/video layers above the main track */
   overlays?: { clip: OverlayClip; asset: Asset }[]
   /** music / SFX */
@@ -582,16 +583,20 @@ function buildTimelineContent(tl: TimelineInput, shared: Shared) {
       mat.speeds.push(speedMat)
       const durUs = toUs(clip.duration)
       const inPoint = clip.in_point || 0
+      const automation = musicAutomation(clip, duckingRanges(clip, input.timeline, input.narration))
       return {
         ...SEGMENT_COMMON,
         id: hex(),
         material_id: registerAudio(asset),
         target_timerange: { start: toUs(clip.start), duration: durUs },
-        common_keyframes: [],
+        common_keyframes: clip.ducking || clip.fade_in || clip.fade_out ? [{
+          id: hex(), material_id: '', property_type: 'KFTypeVolume',
+          keyframe_list: automation.map(p => keyframe(toUs(p.time - clip.start), p.value)),
+        }] : [],
         keyframe_refs: [],
         source_timerange: { start: toUs(inPoint), duration: Math.min(Math.round(durUs * speed), toUs(Math.max(0.05, (asset.duration || clip.duration * speed) - inPoint))) },
         speed,
-        volume: clip.volume ?? 1,
+        volume: clip.ducking || clip.fade_in || clip.fade_out ? 1 : clip.volume ?? 1,
         extra_material_refs: [speedMat.id],
         is_tone_modify: false,
         clip: null,
@@ -656,9 +661,11 @@ function buildTimelineContent(tl: TimelineInput, shared: Shared) {
     ...overlayTracks,
     ...filterTracks,
     ...adjustTracks,
-    ...(audioSegments.length
-      ? [{ attribute: 0, flag: 0, id: hex(), is_default_name: false, name: 'narracao', type: 'audio', segments: audioSegments }]
-      : []),
+    ...[...new Set(input.narration.map(n => n.lane || 0))].sort((a, b) => a - b).map(lane => ({
+      attribute: 0, flag: 0, id: hex(), is_default_name: false,
+      name: lane ? `Narração ${lane + 1}` : 'Narração', type: 'audio',
+      segments: audioSegments.filter((_, index) => (input.narration[index].lane || 0) === lane),
+    })),
     ...extraAudioTracks,
   ]
   content.id = upperId()

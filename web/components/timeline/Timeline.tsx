@@ -49,6 +49,10 @@ import { splitAudioClip } from '@/lib/sync/splitAudio'
 import { splitSceneData } from '@/lib/sync/splitScene'
 import { LOOK_BY_ID, LOOKS, matchesLook } from '@/lib/sync/adjust'
 import { cn } from '@/lib/utils'
+import { useUploadAsset } from '@/lib/hooks/useAssets'
+import { extractSceneAudio } from '@/lib/audio/extractSceneAudio'
+import { narrationLane, narrationLaneName } from '@/lib/audio/narrationLanes'
+import { useMusicDucking } from '@/lib/hooks/useMusicDucking'
 
 interface TimelineProps {
   projectId: string
@@ -161,12 +165,14 @@ interface ClipBlockProps {
   onSelect: (clientX?: number) => void
   onEdit: () => void
   onDelete: () => void
+  onExportAudio: () => void
+  exportingAudio: boolean
   onDragStart: (e: React.DragEvent) => void
   onDragEnd: () => void
   onTrim: (newDuration: number, newTrim: number) => void
 }
 
-function ClipBlock({ item, snapTo = [], pps, active, selected, dragging, onSelect, onEdit, onDelete, onDragStart, onDragEnd, onTrim }: ClipBlockProps) {
+function ClipBlock({ item, snapTo = [], pps, active, selected, dragging, onSelect, onEdit, onDelete, onExportAudio, exportingAudio, onDragStart, onDragEnd, onTrim }: ClipBlockProps) {
   const media: Asset | undefined = item.videoAsset || item.imageAsset
   const thumb = (media?.metadata?.thumbnail as string | undefined) || (item.imageAsset ? item.imageAsset.url : undefined)
   
@@ -221,7 +227,7 @@ function ClipBlock({ item, snapTo = [], pps, active, selected, dragging, onSelec
   }
 
   return (
-    <div
+    <ContextMenu.Root><ContextMenu.Trigger asChild><div
       role="button"
       tabIndex={0}
       data-clip data-selection-kind="scene" data-selection-id={item.scene.id}
@@ -388,7 +394,13 @@ function ClipBlock({ item, snapTo = [], pps, active, selected, dragging, onSelec
       >
         <div className="absolute right-1 top-1/2 h-8 w-0.5 -translate-y-1/2 rounded-full bg-brand-cyan shadow-lg shadow-brand-cyan/50" />
       </span>
-    </div>
+    </div></ContextMenu.Trigger><ContextMenu.Portal>
+      <ContextMenu.Content className="z-50 min-w-48 rounded-lg border border-border bg-surface-1 p-1 shadow-xl">
+        <ContextMenu.Item disabled={!item.videoAsset || exportingAudio}
+          className="flex cursor-pointer items-center gap-2 rounded px-3 py-2 text-sm outline-none focus:bg-surface-3 data-[disabled]:opacity-50"
+          onSelect={onExportAudio}><Mic className="h-4 w-4" aria-hidden />{exportingAudio ? 'Exportando áudio…' : 'Exportar Áudio'}</ContextMenu.Item>
+      </ContextMenu.Content>
+    </ContextMenu.Portal></ContextMenu.Root>
   )
 }
 
@@ -397,6 +409,7 @@ function ClipBlock({ item, snapTo = [], pps, active, selected, dragging, onSelec
 // ---------------------------------------------------------------------------
 
 interface LaneClipProps {
+  ducking?: { enabled: boolean; analyzing: boolean; toggle: () => void }
   id: string
   start: number
   duration: number
@@ -414,7 +427,7 @@ interface LaneClipProps {
   onCommit: (patch: { start: number; duration: number }) => void
 }
 
-function LaneClip({ id, start, duration, pps, selected, maxDuration, boundaryEnd, snapTo, label, meta, tone, thumb, onSelect, onCommit }: LaneClipProps) {
+function LaneClip({ id, start, duration, pps, selected, maxDuration, boundaryEnd, snapTo, label, meta, tone, thumb, onSelect, onCommit, ducking }: LaneClipProps) {
   const [draft, setDraft] = useState<{ start: number; duration: number } | null>(null)
   const s = draft?.start ?? start
   const d = draft?.duration ?? duration
@@ -432,6 +445,7 @@ function LaneClip({ id, start, duration, pps, selected, maxDuration, boundaryEnd
   }
 
   const begin = (e: React.PointerEvent, mode: 'move' | 'trim') => {
+    if (e.button !== 0) return
     e.stopPropagation()
     e.preventDefault()
     onSelect()
@@ -470,7 +484,7 @@ function LaneClip({ id, start, duration, pps, selected, maxDuration, boundaryEnd
   }
 
   const width = Math.max(d * pps, 8)
-  return (
+  const block = (
     <div
       data-clip data-selection-kind={tone === "audio" ? "audio" : tone === "adjust" ? "adjust" : "overlay"} data-selection-id={id}
       role="button"
@@ -563,6 +577,17 @@ function LaneClip({ id, start, duration, pps, selected, maxDuration, boundaryEnd
       </span>
     </div>
   )
+  if (!ducking) return block
+  return <ContextMenu.Root><ContextMenu.Trigger asChild>{block}</ContextMenu.Trigger>
+    <ContextMenu.Portal><ContextMenu.Content className="z-50 min-w-48 rounded-lg border border-border bg-surface-1 p-1 shadow-xl">
+      <ContextMenu.CheckboxItem checked={ducking.enabled} disabled={ducking.analyzing && !ducking.enabled}
+        onCheckedChange={ducking.toggle}
+        className="flex cursor-pointer items-center gap-2 rounded px-3 py-2 text-sm outline-none focus:bg-surface-3 data-[disabled]:opacity-50">
+        <ContextMenu.ItemIndicator>✓</ContextMenu.ItemIndicator>
+        {ducking.analyzing ? 'Detectando falas…' : 'Audio Ducking'}
+      </ContextMenu.CheckboxItem>
+    </ContextMenu.Content></ContextMenu.Portal>
+  </ContextMenu.Root>
 }
 
 // ---------------------------------------------------------------------------
@@ -598,6 +623,13 @@ export function Timeline({
   const splitScene = useSplitScene()
   const undoSplit = useUndoSplitScene()
   const patchScene = usePatchScene(projectId)
+  const uploadAsset = useUploadAsset()
+  const audioExportJob = useRef<AbortController | null>(null)
+  const [exportingAudio, setExportingAudio] = useState(false)
+  useEffect(() => {
+    setExportingAudio(false)
+    return () => { audioExportJob.current?.abort() }
+  }, [projectId, subId])
   const dragAsset = useDragAsset((s) => s.asset)
   const { selection, select, allScenes, selectAllScenes, selectedItems, append } = useSelection()
   const { data: sfxManifest } = useSFXManifest()
@@ -682,6 +714,53 @@ export function Timeline({
   }, [projectId, subId, cutHistory, cutHistoryIndex])
 
   const timeline = useMemo(() => buildTimeline(scenes, assets), [scenes, assets])
+  const analyzingDucking = useMusicDucking(projectId, subId, timeline, narrationTrack, assets, tracks.audioClips, tracks)
+  const narrationLanes = useMemo(() => [...new Set([0, ...narrationTrack.map(narrationLane)])].sort((a, b) => b - a), [narrationTrack])
+  const liveAudioExport = useRef({ projectId, subId, timeline })
+  liveAudioExport.current = { projectId, subId, timeline }
+  const exportSceneAudio = async (item: TimedScene) => {
+    if (audioExportJob.current && !audioExportJob.current.signal.aborted) return
+    const job = new AbortController()
+    audioExportJob.current = job
+    setExportingAudio(true)
+    const notice = toast.loading('Extraindo áudio da cena…')
+    const ensureCurrent = () => {
+      job.signal.throwIfAborted()
+      const live = liveAudioExport.current
+      const current = live.timeline.find(t => t.scene.id === item.scene.id)
+      if (live.projectId !== projectId || live.subId !== subId || !current ||
+        current.start !== item.start || current.duration !== item.duration || current.trim !== item.trim ||
+        current.rate !== item.rate || current.videoAsset?.id !== item.videoAsset?.id) {
+        throw new Error('A cena mudou durante a extração. Confira a timeline e tente novamente.')
+      }
+    }
+    try {
+      const file = await extractSceneAudio(item)
+      ensureCurrent()
+      const asset = await uploadAsset.mutateAsync({ project_id: projectId, sequenceId: subId, type: 'audio', narration: true, file, signal: job.signal })
+      ensureCurrent()
+      const metadata = liveAudioExport.current.timeline.find(t => t.scene.id === item.scene.id)!.scene.metadata
+      patchScene(item.scene.id, { metadata: { ...metadata, volume: 0, audio_extracted: true } })
+      await patchScene.flush(true)
+      let placed: { lane: number; index: number }
+      try { placed = await tracks.addExtractedNarration(asset.id, item.scene.id, item.start, item.duration) }
+      catch (error) {
+        patchScene(item.scene.id, { metadata })
+        await patchScene.flush(true)
+        throw error
+      }
+      select({ kind: 'narration', id: String(placed.index) })
+      toast.success(`Áudio adicionado em ${narrationLaneName(placed.lane)}`, { id: notice })
+    } catch (error) {
+      if (!job.signal.aborted) toast.error(error instanceof Error ? error.message : 'Não foi possível extrair o áudio.', { id: notice })
+      else toast.dismiss(notice)
+    } finally {
+      if (audioExportJob.current === job) {
+        audioExportJob.current = null
+        setExportingAudio(false)
+      }
+    }
+  }
   useEffect(() => {
     if (allScenes || selectedItems.length > 1 || selection?.kind !== 'scene' || activeSceneIndex === undefined) return
     const current = timeline.find(item => activeSceneIndex >= item.start && activeSceneIndex < item.start + item.duration)
@@ -1475,7 +1554,7 @@ export function Timeline({
             ))}
           </div>
         ) : (
-          <div className="relative flex h-full min-h-[400px]" style={{ width: contentWidth + GUTTER }}>
+          <div className="relative flex h-full min-h-[400px]" style={{ width: contentWidth + GUTTER, minHeight: 480 + (narrationLanes.length - 1) * 36 }}>
             {/* Sticky lane labels */}
             <div className="sticky left-0 z-40 flex self-stretch shrink-0 flex-col border-r border-border/80 bg-gradient-to-br from-neutral-900 via-neutral-950 to-black text-[11px] text-muted-foreground shadow-lg" style={{ width: GUTTER }}>
               <div className="h-7 shrink-0 border-b border-border/50 bg-gradient-to-b from-neutral-900 to-neutral-950" />
@@ -1517,10 +1596,10 @@ export function Timeline({
                 <Clapperboard className="h-3.5 w-3.5 text-blue-500" aria-hidden /> 
                 <span className="font-semibold">Mídia</span>
               </div>
-              <div className="flex h-9 shrink-0 items-center gap-1.5 px-2.5 transition-colors hover:bg-white/5">
-                <Mic className="h-3.5 w-3.5 text-violet-400" aria-hidden /> 
-                <span className="font-medium">Narração</span>
-              </div>
+              {narrationLanes.map(lane => <div key={lane} className="flex h-9 shrink-0 items-center gap-1.5 px-2.5 transition-colors hover:bg-white/5">
+                <Mic className="h-3.5 w-3.5 text-violet-400" aria-hidden />
+                <span className="font-medium">{narrationLaneName(lane)}</span>
+              </div>)}
               <div className="mt-1.5 flex h-9 shrink-0 items-center gap-1.5 px-2.5 transition-colors hover:bg-white/5">
                 <Music className="h-3.5 w-3.5 text-emerald-400" aria-hidden /> 
                 <span className="font-medium">Áudio</span>
@@ -1771,6 +1850,8 @@ export function Timeline({
                       }}
                       onEdit={() => onEditScene?.(item.scene)}
                       onDelete={() => void removeScene(item.scene, item.index)}
+                      exportingAudio={exportingAudio}
+                      onExportAudio={() => void exportSceneAudio(item)}
                       onDragStart={(e) => {
                         setDraggedScene(item.index)
                         e.dataTransfer.setData(SCENE_MIME, String(item.index))
@@ -1827,24 +1908,26 @@ export function Timeline({
                 </div>
 
                 {/* Narration lane (drop an audio to append it) */}
-                <div
+                {narrationLanes.map(lane => <div key={lane}
+                  aria-label={narrationLaneName(lane)}
                   className={cn(laneClass('narration'), 'relative h-9 shrink-0 rounded-lg bg-neutral-950/40 border border-white/5')}
-                  onDragOver={laneDragOver('narration')}
+                  onDragOver={lane === 0 ? laneDragOver('narration') : undefined}
                   onDragLeave={laneDragLeave}
-                  onDrop={laneDrop('narration')}
+                  onDrop={lane === 0 ? laneDrop('narration') : undefined}
                 >
-                  {narrationTrack.length === 0 && !dragAsset && (
+                  {lane === 0 && narrationTrack.length === 0 && !dragAsset && (
                     <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[10px] text-muted-foreground/50 italic">
                       Arraste a narração deste subprojeto aqui
                     </span>
                   )}
                   {narrationTrack.map((seg, i) => {
+                    if (narrationLane(seg) !== lane) return null
                     const a = assetById.get(seg.asset_id)
                     const w = seg.duration * scale
                     const sel = isSelected('narration', String(i))
                     return (
                       <div
-                        key={seg.asset_id + seg.start}
+                        key={i}
                         data-clip data-selection-kind="narration" data-selection-id={String(i)}
                         role="button"
                         tabIndex={0}
@@ -1876,8 +1959,8 @@ export function Timeline({
                       </div>
                     )
                   })}
-                  {dropHint?.lane === 'narration' && <DropMarker x={dropHint.time * scale} />}
-                </div>
+                  {lane === 0 && dropHint?.lane === 'narration' && <DropMarker x={dropHint.time * scale} />}
+                </div>)}
 
                 {/* Extra audio lane */}
                 <div
@@ -1902,7 +1985,8 @@ export function Timeline({
                         pps={scale}
                         tone="audio"
                         label={a?.filename || 'áudio removido'}
-                        meta={`${Math.round(c.volume * 100)}%${c.speed !== 1 ? ` · ${c.speed.toFixed(2)}×` : ''}`}
+                        meta={`${Math.round(c.volume * 100)}%${c.ducking ? ' · Ducking' : ''}${c.speed !== 1 ? ` · ${c.speed.toFixed(2)}×` : ''}`}
+                        ducking={{ enabled: !!c.ducking, analyzing: analyzingDucking, toggle: () => tracks.updateAudio(c.id, { ducking: !c.ducking }) }}
                         selected={isSelected('audio', c.id)}
                         maxDuration={sourceMax(c.asset_id, c.speed, c.in_point)}
                         snapTo={snapWithPlayhead()}

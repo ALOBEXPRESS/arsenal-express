@@ -1,5 +1,5 @@
 import { sceneMixVolume } from '@/lib/narrationMix'
-import { audioFade } from '@/lib/audioFade'
+import { duckingRanges, scheduleMusicGain } from '@/lib/audio/ducking'
 /**
  * Client-side MP4 rendering using mediabunny + WebCodecs.
  * Takes a timeline (scenes + narration + overlays) and renders it to a downloadable MP4 file.
@@ -673,12 +673,7 @@ async function mixAndAddAudio(
       source.playbackRate.value = clip.speed || 1
       
       const gain = audioCtx.createGain()
-      const volume=clip.volume ?? 1
-      const fade=audioFade(clip.duration,clip.fade_in,clip.fade_out)
-      gain.gain.setValueAtTime(fade.fadeIn ? 0 : volume,clip.start)
-      if(fade.fadeIn) gain.gain.linearRampToValueAtTime(volume,clip.start+fade.fadeIn)
-      gain.gain.setValueAtTime(volume,clip.start+clip.duration-fade.fadeOut)
-      if(fade.fadeOut) gain.gain.linearRampToValueAtTime(0,clip.start+clip.duration)
+      scheduleMusicGain(gain.gain, clip, duckingRanges(clip, input.timeline, input.narration))
       
       source.connect(gain)
       gain.connect(audioCtx.destination)

@@ -11,6 +11,7 @@ import { patchProjectConfig, toSceneInput } from './useScenes'
 import { emptySub, getSubprojects, relayNarration, MAIN_SUB, sceneSub } from '@/lib/subprojects'
 import type { AdjustClip, AudioClip, Asset, OverlayClip, Project, Scene, Subproject } from '@/types/project'
 import type { SyncSettings } from '@/lib/sync/presets'
+import { availableNarrationLane } from '@/lib/audio/narrationLanes'
 
 const supabase = createClient()
 
@@ -150,7 +151,10 @@ export function useTracks(projectId: string, subId: string) {
         })),
       /** Removes narration file #index (the next ones move back to close the gap) */
       removeNarration: (index: number) =>
-        commit((s) => ({ narration_track: relayNarration(s.narration_track.filter((_, i) => i !== index)) })),
+        commit((s) => {
+          const remaining = s.narration_track.filter((_, i) => i !== index)
+          return { narration_track: s.narration_track.some(n => n.scene_id) ? remaining : relayNarration(remaining) }
+        }),
     }),
     [commit, updateOverlay]
   )
@@ -230,6 +234,19 @@ export function useTracks(projectId: string, subId: string) {
 
   return {
     flush,
+    saveAudioDucking: (speech: NonNullable<AudioClip['ducking_speech']>) => saveSequenceEdit(s => ({
+      audio_clips: s.audio_clips.map(c => c.ducking ? { ...c, ducking_speech: { ...c.ducking_speech, ...speech } } : c),
+    })),
+    addExtractedNarration: async (assetId: string, sceneId: string, start: number, duration: number) => {
+      let lane = 0
+      let index = 0
+      await saveSequenceEdit(s => {
+        lane = availableNarrationLane(s.narration_track, start, duration)
+        index = s.narration_track.length
+        return { narration_track: [...s.narration_track, { asset_id: assetId, scene_id: sceneId, start, duration, lane, volume: 1, speed: 1 }] }
+      })
+      return { lane, index }
+    },
     prepareArchive: async (name: string, index: number) => {
       await flush()
       const list = read()

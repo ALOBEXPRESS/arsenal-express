@@ -4,7 +4,7 @@ import { isConfirmOpen } from '@/components/ui/confirm'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { sceneMixVolume } from '@/lib/narrationMix'
-import { audioFadeGain } from '@/lib/audioFade'
+import { duckingRanges, musicGain } from '@/lib/audio/ducking'
 import type { Scene, Asset, NarrationSegment, OverlayClip, AudioClip, AdjustClip, OutputFormat } from '@/types/project'
 import { barLayout } from '@/lib/sync/barLayout'
 import { Play, Pause, Mic, Clock, Info, ZoomIn, ZoomOut, Maximize2, Eye, EyeOff, Loader2 } from 'lucide-react'
@@ -111,7 +111,7 @@ export function VideoPreview({
   narrationTrack = [],
   overlays = [],
   imageOverlays = [],
-  audioClips = [],
+  audioClips: extraAudioClips = [],
   adjustments = [],
   seekRequest,
   onSceneChange,
@@ -125,11 +125,20 @@ export function VideoPreview({
   onOverlayChange,
   overlayBarHeight = 0,
 }: VideoPreviewProps) {
+  const primaryNarration = useMemo(() => narrationTrack.filter(n => !n.lane), [narrationTrack])
+  const audioClips = useMemo<AudioClip[]>(() => [...extraAudioClips, ...narrationTrack.flatMap((n, index) => n.lane ? [{
+    id: `narration-layer-${index}`, asset_id: n.asset_id, start: n.start, duration: n.duration,
+    volume: n.volume ?? 1, speed: n.speed || 1, in_point: n.in_point || 0,
+  }] : [])], [extraAudioClips, narrationTrack])
   const TRANSITION = transitionDuration
   const { data: sfxManifest } = useSFXManifest()
   const publishTime = usePlayhead((s) => s.setTime)
   const timeline = useMemo(() => buildTimeline(scenes, assets), [scenes, assets])
   const assetById = useMemo(() => new Map(assets.map((a) => [a.id, a])), [assets])
+  const duckingSpeech = useMemo(() => {
+    const narration = narrationTrack.map(n => ({ ...n, asset: assetById.get(n.asset_id) }))
+    return new Map(audioClips.map(clip => [clip.id, duckingRanges(clip, timeline, narration)]))
+  }, [audioClips, timeline, narrationTrack, assetById])
   const total = useMemo(
     () =>
       Math.max(
@@ -340,7 +349,7 @@ export function VideoPreview({
         }
         
         const active = t >= c.start && t < c.start + c.duration
-        el.volume = Math.min(1, Math.max(0, (c.volume ?? 1) * audioFadeGain(t-c.start,c.duration,c.fade_in,c.fade_out)))
+        el.volume = Math.min(1, musicGain(t, c, duckingSpeech.get(c.id) || []))
         const end = duration ? duration - 0.02 : Infinity
         if (!active) {
           if (!el.paused) el.pause()
@@ -352,7 +361,7 @@ export function VideoPreview({
       // Narration: N files played back-to-back on one continuous track
       const audio = audioRef.current
       if (audio) {
-        const seg = narrationAt(narrationTrack, t)
+        const seg = narrationAt(primaryNarration, t)
         const url = seg ? assetById.get(seg.asset_id)?.url : undefined
         if (!seg || !url) {
           if (!audio.paused) audio.pause()
@@ -372,7 +381,7 @@ export function VideoPreview({
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [timeline, narrationTrack, overlays, audioClips, assetById, TRANSITION, sceneEnd]
+    [timeline, narrationTrack, primaryNarration, overlays, audioClips, duckingSpeech, assetById, TRANSITION, sceneEnd]
   )
 
   // Master clock
@@ -393,7 +402,7 @@ export function VideoPreview({
       const sourceTime = activeItem ? activeItem.trim + (currentTime - activeItem.start) * activeItem.rate : 0
       const sourceEnd = activeItem ? Math.min(activeItem.videoAsset?.duration || Infinity, Number(activeItem.scene.metadata?.trim_end) || Infinity) : Infinity
       const needsVideo = !!activeItem?.videoAsset && currentTime < sceneEnd && sourceTime < sourceEnd - 0.02
-      const narration = narrationAt(narrationTrack, currentTime)
+      const narration = narrationAt(primaryNarration, currentTime)
       const waiting = playingRef.current && (
         (needsVideo && (!video || video.readyState < 3 || video.seeking)) ||
         (!!narration && (!audioRef.current || audioRef.current.dataset.asset !== narration.asset_id || audioRef.current.readyState < 3 || audioRef.current.seeking))
@@ -419,7 +428,7 @@ export function VideoPreview({
         // Smooth clock (rAF) gently pulled toward the narration. audio.currentTime only updates
         // in coarse steps, so snapping to it made animations move in jerks.
         const audio = audioRef.current
-        const seg = narrationAt(narrationTrack, clockRef.current)
+        const seg = narrationAt(primaryNarration, clockRef.current)
         if (audio && seg && !audio.paused && audio.readyState >= 3 && audio.dataset.asset === seg.asset_id) {
           const err = seg.start + (audio.currentTime - (seg.in_point || 0)) / (seg.speed || 1) - next
           if (Math.abs(err) > 0.08 && Math.abs(err) < 0.5) next += err * 0.05
@@ -450,7 +459,7 @@ export function VideoPreview({
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [sync, total, narrationTrack, publishTime, timeline, TRANSITION])
+  }, [sync, total, primaryNarration, publishTime, timeline, TRANSITION])
 
   // Pause everything on unmount
   useEffect(() => {
@@ -581,7 +590,7 @@ export function VideoPreview({
   const look = adjustStyle(adjustmentsAt(adjustments, time))
   // narration (or other lanes) continue after the last scene → empty frame, not a frozen clip
   const beyond = timeline.length > 0 && time >= sceneEnd - 1e-3 && total > sceneEnd + 0.05
-  const narrationSeg = narrationAt(narrationTrack, time)
+  const narrationSeg = narrationAt(primaryNarration, time)
   const narrationName = narrationSeg ? assetById.get(narrationSeg.asset_id)?.filename : undefined
   const transitionType = inTransition ? normalizeTransition(current?.scene.transition_in) : 'cut'
   const fx = transitionStyle(transitionType, progress)

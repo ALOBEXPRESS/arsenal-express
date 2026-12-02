@@ -38,6 +38,7 @@ import type { Asset, Scene, Subproject } from '@/types/project'
 import { sequenceAssetIds, MAIN_SUB, scenesOf } from '@/lib/subprojects'
 import type { TimelineInput } from '@/lib/capcut/draft'
 import { cn } from '@/lib/utils'
+import { restoreSequenceTabs } from '@/lib/sequenceTabs'
 
 interface ProjectPageProps {
   params: Promise<{ id: string }>
@@ -53,6 +54,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
   const { id } = use(params)
   const router = useRouter()
   const [openSequenceIds, setOpenSequenceIds] = useState<string[]>([])
+  const [tabsProject, setTabsProject] = useState<string | null>(null)
   const [closingEditor, setClosingEditor] = useState(false)
   const { data: project, isLoading, error } = useProject(id)
   const { data: scenes, isLoading: scenesLoading } = useScenes(id)
@@ -60,10 +62,21 @@ export default function ProjectPage({ params }: ProjectPageProps) {
   const [activeSub, setActiveSubState] = useState<string>(MAIN_SUB)
   useEffect(() => {
     const saved = new URLSearchParams(window.location.search).get('sequence') || localStorage.getItem(`syncexpress.sub.${id}`)
-    setActiveSubState(saved || MAIN_SUB)
-    setOpenSequenceIds([saved || MAIN_SUB])
+    const activeId = saved || MAIN_SUB
+    setActiveSubState(activeId)
+    let tabs: string | null = null
+    try { tabs = sessionStorage.getItem(`syncexpress.tabs.${id}`) } catch {}
+    const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined
+    setOpenSequenceIds(restoreSequenceTabs(tabs, activeId, navigation?.type === 'reload'))
+    setTabsProject(id)
     setClosingEditor(false)
   }, [id])
+  useEffect(() => {
+    if (tabsProject !== id) return
+    try {
+      sessionStorage.setItem(`syncexpress.tabs.${id}`, JSON.stringify({ activeId: activeSub, ids: openSequenceIds }))
+    } catch {}
+  }, [id, tabsProject, activeSub, openSequenceIds])
   const setOutputFormat = useSetOutputFormat()
   const tracks = useTracks(id, activeSub)
   useEffect(()=>{

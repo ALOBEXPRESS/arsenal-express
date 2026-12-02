@@ -27,7 +27,7 @@ export function useNarrationSpeechMute(projectId:string, subId:string, timeline:
           if (cancelled) return
           const marker = JSON.stringify([item.videoAsset!.id,item.trim,item.rate,item.duration,3])
           const current = () => cache.getQueryData<Scene[]>(['scenes',projectId])?.find(s=>s.id===item.scene.id)
-          if (current()?.metadata?.speech_mute_analysis === marker) continue
+          if (current()?.metadata?.audio_extracted || current()?.metadata?.speech_mute_analysis === marker) continue
           const transcript = await transcribeAsset(item.videoAsset!.id)
           if (cancelled) return
           if (!detect) {
@@ -37,7 +37,7 @@ export function useNarrationSpeechMute(projectId:string, subId:string, timeline:
           const detected = await detect(await decodeAudio(await downloadMedia(item.videoAsset!)))
           if (cancelled) return
           const scene = current()
-          if (!scene) continue
+          if (!scene || scene.metadata?.audio_extracted) continue
           patch(scene.id,{metadata:{...scene.metadata, volume:1,
             voice_mute_intervals:speechMuteRanges(transcript.words,item.trim,item.rate,item.duration,detected),
             speech_mute_analysis:marker,
