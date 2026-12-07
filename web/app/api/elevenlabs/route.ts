@@ -1,5 +1,6 @@
 import {NextResponse} from 'next/server'
 import {z} from 'zod'
+import { elevenLabsRequest } from '@/lib/elevenlabsAccounts'
 import {createClient} from '@/lib/supabase/server'
 import {storageAdmin} from '@/lib/storage/admin'
 import { createClient as createAuthClient } from '@supabase/supabase-js'
@@ -25,7 +26,7 @@ export async function POST(request: Request) {
  try {
    const data=parsed.data,key=await effectiveApiKey(user.id,data.account,user.isAdmin)
    const daydreamMusic = data.account.split(':')[0]==='daydream' && data.action==='music'
-   if(!key && !daydreamMusic)return fail('Configure a chave da conta escolhida.',428)
+   if(!key && !daydreamMusic && !(data.account.startsWith('elevenlabs') && data.action==='music'))return fail('Configure a chave da conta escolhida.',428)
    if(data.account.split(':')[0]==='daydream'){
      const api = 'https://gen.daydream.live/v1'
      const options = {headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'}, signal:request.signal, cache:'no-store' as const}
@@ -65,8 +66,8 @@ export async function POST(request: Request) {
      if(!audio.ok)return fail('Falha ao baixar a faixa da biblioteca Daydream.',502)
      return new Response(audio.body,{headers:{'Content-Type':'audio/mpeg','Cache-Control':'no-store'}})
    }
-   if(!key)return fail('Configure a chave da conta escolhida.',428)
    if(data.account.split(':')[0]==='google'){
+     if(!key)return fail('Configure a chave da conta escolhida.',428)
      if(data.action!=='music')return fail('Consulta disponível apenas para ElevenLabs.',400)
      const response=await fetch('https://generativelanguage.googleapis.com/v1beta/interactions',{
        method:'POST', signal:request.signal,
@@ -92,11 +93,16 @@ export async function POST(request: Request) {
      return new Response(Buffer.from(audio.data,'base64'),{headers:{'Content-Type':'audio/mpeg','Cache-Control':'no-store'}})
    }
    const music=data.action==='music'
-   const response=await fetch('https://api.elevenlabs.io/v1/'+(music?'music':'user/subscription'),{
-     method:music?'POST':'GET',headers:{'xi-api-key':key,'Content-Type':'application/json'},
+   const url='https://api.elevenlabs.io/v1/'+(music?'music':'user/subscription')
+   const options = {
+     method:music?'POST':'GET',headers:{'Content-Type':'application/json'},
      body:data.action==='music'?JSON.stringify({prompt:data.prompt,music_length_ms:data.seconds*1000,force_instrumental:true}):undefined,
-     signal:request.signal,cache:'no-store'
-   })
+     signal:request.signal,cache:'no-store' as const
+   }
+   const response = music
+     ? await elevenLabsRequest(user.id,data.account,user.isAdmin,url,options)
+     : key ? await fetch(url,{...options,headers:{...options.headers,'xi-api-key':key}}) : undefined
+   if(!response)return fail('Configure uma conta ElevenLabs em Chaves API.',428)
    if(!response.ok)return fail('Confira o saldo e as permissões da chave ElevenLabs.',response.status)
    if(music)return new Response(response.body,{headers:{'Content-Type':'audio/mpeg','Cache-Control':'no-store'}})
    const subscription=await response.json()

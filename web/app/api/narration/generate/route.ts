@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
+import { elevenLabsRequest } from '@/lib/elevenlabsAccounts'
 import { effectiveApiKey } from '@/lib/apiCredentials'
 import { narrationVoices } from '@/lib/narrationVoices'
 import { createClient } from '@/lib/supabase/server'
@@ -24,13 +25,13 @@ export async function POST(request: Request) {
     const { account, text, voice } = parsed.data
     const key = await effectiveApiKey(user.id, account, !!access.isAdmin)
     if (account.split(':')[0] === 'elevenlabs') {
-      if (!key) return fail('Configure sua chave ElevenLabs em Chaves de API.', 428)
       if (!/^[a-zA-Z0-9]{20}$/.test(voice)) return fail('Selecione uma voz ElevenLabs.', 400)
-      const audio = await fetch('https://api.elevenlabs.io/v1/text-to-speech/' + voice + '?output_format=mp3_44100_128', {
-        method: 'POST', headers: { 'xi-api-key': key, 'Content-Type': 'application/json' },
+      const audio = await elevenLabsRequest(user.id, account, !!access.isAdmin, 'https://api.elevenlabs.io/v1/text-to-speech/' + voice + '?output_format=mp3_44100_128', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text, model_id: 'eleven_multilingual_v2' }),
         signal: AbortSignal.any([request.signal, AbortSignal.timeout(55000)]),
       })
+      if (!audio) return fail('Configure sua chave ElevenLabs em Chaves de API.', 428)
       if (!audio.ok) return fail('ElevenLabs recusou a geração. Confira a voz, o saldo e a permissão Text to Speech da conta.', audio.status)
       return new Response(audio.body, { headers: { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'private, no-store' } })
     }
