@@ -463,6 +463,11 @@ export function useBatchRegenerateThumbnails() {
             continue
           }
 
+          // Publish each saved thumbnail immediately to the library and timeline.
+          // Merge only the thumbnail so signed URLs, names and concurrent edits stay intact.
+          queryClient.setQueriesData<Asset[]>({ queryKey: ['assets'] }, current => current?.map(item =>
+            item.id === asset.id ? { ...item, metadata: { ...item.metadata, thumbnail } } : item
+          ))
           fixed++
         } catch (err) {
           console.warn(`[batch regen] Skip ${asset.filename}:`, err)
