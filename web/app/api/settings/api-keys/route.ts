@@ -11,7 +11,7 @@ async function account(){
  const {data,error}=await db.rpc('system_access_status')
  return !error&&data?.allowed?{id:user.id,email:user.email,isAdmin:!!data.isAdmin}:null
 }
-const provider=z.enum(['openai','google'])
+const provider=z.string().regex(/^(openai|(google|elevenlabs)(:[A-Za-z0-9_-]{1,40})?)$/)
 export async function GET(){
  const user=await account();if(!user)return NextResponse.json({error:'Acesso não autorizado.'},{status:401})
  const {data,error}=await storageAdmin().from('user_api_credentials').select('provider,last_four,updated_at').eq('user_id',user.id)
@@ -22,7 +22,8 @@ export async function GET(){
    const fallback = user.isAdmin ? adminApiKey(provider) : null
    return fallback ? [{ provider, last_four: fallback.slice(-4), updated_at: null, source: 'server' }] : []
  })
- return NextResponse.json({keys},{headers:{'Cache-Control':'private, no-store'}})
+ const accounts = (data || []).filter(row => row.provider !== 'openai' && row.provider !== 'google').map(row => ({ ...row, source: 'personal' }))
+ return NextResponse.json({keys: [...keys, ...accounts]},{headers:{'Cache-Control':'private, no-store'}})
 }
 /** A fresh password check is required for each reveal. The current session is untouched. */
 export async function POST(request: Request) {

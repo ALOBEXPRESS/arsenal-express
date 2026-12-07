@@ -5,7 +5,7 @@ import { narrationVoices } from '@/lib/narrationVoices'
 import { createClient } from '@/lib/supabase/server'
 
 export const maxDuration = 60
-const input = z.object({ text: z.string().trim().min(1).max(600), voice: z.enum(narrationVoices) })
+const input = z.object({ text: z.string().trim().min(1).max(600), voice: z.string().min(1).max(80), account: z.string().regex(/^(google|elevenlabs)(:[A-Za-z0-9_-]{1,40})?$/).default('google') })
 const result = z.object({ steps: z.array(z.object({
   type: z.string(), content: z.array(z.object({ type: z.string(), data: z.string().optional() })).optional(),
 })) })
@@ -21,9 +21,21 @@ export async function POST(request: Request) {
   const parsed = input.safeParse(await request.json().catch(() => null))
   if (!parsed.success) return fail('Confira o texto e a voz selecionada.', 400)
   try {
-    const key = await effectiveApiKey(user.id, 'google', !!access.isAdmin)
+    const { account, text, voice } = parsed.data
+    const key = await effectiveApiKey(user.id, account, !!access.isAdmin)
+    if (account.split(':')[0] === 'elevenlabs') {
+      if (!key) return fail('Configure sua chave ElevenLabs em Chaves de API.', 428)
+      if (!/^[a-zA-Z0-9]{20}$/.test(voice)) return fail('Selecione uma voz ElevenLabs.', 400)
+      const audio = await fetch('https://api.elevenlabs.io/v1/text-to-speech/' + voice + '?output_format=mp3_44100_128', {
+        method: 'POST', headers: { 'xi-api-key': key, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, model_id: 'eleven_multilingual_v2' }),
+        signal: AbortSignal.any([request.signal, AbortSignal.timeout(55000)]),
+      })
+      if (!audio.ok) return fail('ElevenLabs recusou a geração. Confira a voz, o saldo e a permissão Text to Speech da conta.', audio.status)
+      return new Response(audio.body, { headers: { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'private, no-store' } })
+    }
+    if (!z.enum(narrationVoices).safeParse(voice).success) return fail('Selecione uma voz Gemini.', 400)
     if (!key) return fail('Configure sua chave Google em Chaves de API.', 428)
-    const { text, voice } = parsed.data
     const response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },

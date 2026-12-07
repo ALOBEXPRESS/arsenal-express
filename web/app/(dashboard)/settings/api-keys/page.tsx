@@ -9,16 +9,25 @@ import { confirmDialog } from '@/components/ui/confirm'
 import { toast } from 'sonner'
 import { editorReturnPath } from '@/lib/editor/pendingSaves'
 
-type Provider = 'openai' | 'google'
+type Provider = string
 type KeyStatus = { provider: Provider; last_four: string; updated_at: string | null; source: 'personal' | 'server' }
 const emptyValues = (): Record<Provider, string> => ({ openai: '', google: '' })
-const providers = [
+const baseProviders = [
   { id: 'openai' as const, title: 'OpenAI · ChatGPT', description: 'Transcrição das falas e geração automática de legendas com Whisper.', url: 'https://platform.openai.com/api-keys' },
+  { id: 'elevenlabs' as const, title: 'ElevenLabs', description: 'Vozes para narrar as cenas.', url: 'https://elevenlabs.io/app/settings/api-keys' },
   { id: 'google' as const, title: 'Google · Gemini', description: 'Gera a voz das cenas na faixa de narração da sequência.', url: 'https://aistudio.google.com/api-keys' },
 ]
 
 export default function ApiKeysPage() {
   const [keys, setKeys] = useState<KeyStatus[]>([])
+  const [draftAccount, setDraftAccount] = useState('')
+  const [accountName, setAccountName] = useState('')
+  const [accountProvider, setAccountProvider] = useState('google')
+  const extraIds = [...new Set([...keys.map(k => k.provider), draftAccount].filter(id => id.includes(':')))]
+  const providers = [...baseProviders, ...extraIds.map(id => {
+    const base = baseProviders.find(p => p.id === id.split(':')[0])!
+    return { ...base, id, title: base.title + ' � ' + id.split(':')[1] }
+  })]
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [values, setValues] = useState(emptyValues)
@@ -55,7 +64,7 @@ export default function ApiKeysPage() {
 
   // Full keys exist only while explicitly revealed, and are hidden again after one minute.
   useEffect(() => {
-    if (!revealed.openai && !revealed.google) return
+    if (!Object.values(revealed).some(Boolean)) return
     const timer = setTimeout(() => setRevealed(emptyValues()), 60000)
     return () => clearTimeout(timer)
   }, [revealed])
@@ -111,6 +120,7 @@ export default function ApiKeysPage() {
       if (!response.ok) throw Error(data.error)
       setValues(old => ({ ...old, [provider]: '' }))
       setEditing(old => ({ ...old, [provider]: false }))
+      if (provider === draftAccount) setDraftAccount('')
       await load()
       toast.success(remove ? 'Chave pessoal removida.' : 'Chave salva com segurança.')
     } catch (cause) {
@@ -122,6 +132,17 @@ export default function ApiKeysPage() {
     <Link href={returnTo} className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-primary"><ArrowLeft className="h-4 w-4" />{returnTo.startsWith('/project/') ? 'Voltar à edição' : 'Voltar aos projetos'}</Link>
     <header><p className="eyebrow">Configurações da conta</p><h1 className="mt-2 font-display text-3xl font-bold">Suas chaves de API</h1><p className="mt-3 text-muted-foreground">Gerencie as chaves usadas pelos serviços de inteligência artificial nos seus projetos.</p></header>
     {error && <div role="alert" className="rounded-lg border border-destructive p-4 text-sm"><p>{error}</p><Button variant="outline" className="mt-3" onClick={() => { setLoading(true); void load().catch(e => setError(e.message)).finally(() => setLoading(false)) }}>Tentar novamente</Button></div>}
+    <form className="flex flex-wrap items-center gap-2" onSubmit={event => {
+      event.preventDefault()
+      const id = accountProvider + ':' + accountName.trim()
+      if (keys.some(k => k.provider === id)) { toast.error('Esta conta j� existe.'); return }
+      setDraftAccount(id)
+      setAccountName('')
+    }}>
+      <select aria-label="Provedor da nova conta" value={accountProvider} onChange={e => setAccountProvider(e.target.value)}><option value="google">Gemini</option><option value="elevenlabs">ElevenLabs</option></select>
+      <input required pattern="[A-Za-z0-9_\-]{1,40}" placeholder="Nome da conta" aria-label="Nome da conta" value={accountName} onChange={e => setAccountName(e.target.value)} />
+      <Button type="submit" variant="outline">Adicionar conta</Button>
+    </form>
     {providers.map(provider => {
       const saved = keys.find(key => key.provider === provider.id)
       return <section key={provider.id} className="space-y-4 rounded-xl border border-border bg-surface-1 p-5">
@@ -139,8 +160,8 @@ export default function ApiKeysPage() {
         </>}
         {(!saved || editing[provider.id]) && <form onSubmit={event => { event.preventDefault(); void save(provider.id) }} className="space-y-3">
           <label htmlFor={'key-' + provider.id} className="block text-sm font-medium">{saved ? 'Nova chave pessoal' : 'Chave de API'}</label>
-          <input id={'key-' + provider.id} type="password" autoComplete="new-password" autoCapitalize="none" spellCheck={false} maxLength={1024} value={values[provider.id]} onChange={e => setValues(old => ({ ...old, [provider.id]: e.target.value }))} placeholder="Cole sua chave aqui" disabled={loading || busy !== null || !!error} className="w-full rounded-md border border-border bg-surface-0 px-3 py-2 text-sm" />
-          <div className="flex flex-wrap items-center gap-3"><Button type="submit" disabled={loading || busy !== null || values[provider.id].trim().length < 20 || !!error}>{busy === provider.id ? 'Salvando…' : 'Salvar chave'}</Button>{saved && <Button type="button" variant="ghost" onClick={() => { setEditing(old => ({ ...old, [provider.id]: false })); setValues(old => ({ ...old, [provider.id]: '' })) }}>Cancelar</Button>}</div>
+          <input id={'key-' + provider.id} type="password" autoComplete="new-password" autoCapitalize="none" spellCheck={false} maxLength={1024} value={values[provider.id] || ''} onChange={e => setValues(old => ({ ...old, [provider.id]: e.target.value }))} placeholder="Cole sua chave aqui" disabled={loading || busy !== null || !!error} className="w-full rounded-md border border-border bg-surface-0 px-3 py-2 text-sm" />
+          <div className="flex flex-wrap items-center gap-3"><Button type="submit" disabled={loading || busy !== null || (values[provider.id] || '').trim().length < 20 || !!error}>{busy === provider.id ? 'Salvando…' : 'Salvar chave'}</Button>{saved && <Button type="button" variant="ghost" onClick={() => { setEditing(old => ({ ...old, [provider.id]: false })); setValues(old => ({ ...old, [provider.id]: '' })) }}>Cancelar</Button>}</div>
         </form>}
         <div className="flex flex-wrap items-center gap-3">{saved?.source === 'personal' && <Button type="button" variant="ghost" disabled={busy !== null || !!error} onClick={() => void save(provider.id, true)}>Remover chave pessoal</Button>}<a className="text-sm text-primary underline underline-offset-4" href={provider.url} target="_blank" rel="noopener noreferrer">Obter chave no provedor ↗</a></div>
       </section>

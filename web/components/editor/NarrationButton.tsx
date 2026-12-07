@@ -17,6 +17,10 @@ type Props = { projectId: string; sequenceId: string; tracks: Tracks; timeline: 
 export function NarrationButton({ projectId, sequenceId, tracks, timeline }: Props) {
   const upload = useUploadAsset()
   const [open, setOpen] = useState(false)
+  const [account, setAccount] = useState('google')
+  const [accounts, setAccounts] = useState<string[]>([])
+  const elevenVoices = [{ id: 'JBFqnCBsd6RMkjVDRZzb', name: 'George' }, { id: 'Xb7hH8MSUJpSbSDYk0k2', name: 'Alice' }]
+  const eleven = account.split(':')[0] === 'elevenlabs'
   const [voice, setVoice] = useState<string>(narrationVoices[0])
   const [texts, setTexts] = useState<Record<string, string>>({})
   const [progress, setProgress] = useState('')
@@ -29,6 +33,11 @@ export function NarrationButton({ projectId, sequenceId, tracks, timeline }: Pro
   useEffect(() => () => job.current?.abort(), [])
 
   function show() {
+    void fetch('/api/settings/api-keys', { cache: 'no-store' }).then(async response => {
+      if (!response.ok) throw Error()
+      const data = await response.json()
+      setAccounts(data.keys.map((key: {provider: string}) => key.provider).filter((id: string) => id.includes(':')))
+    }).catch(() => toast.error('N�o foi poss�vel carregar as contas adicionais.'))
     setTexts(previous => Object.fromEntries(timeline.map(t => {
       const script = t.scene.narration_text?.trim() || ''
       const captions = tracks.overlays.filter(o => o.auto_caption && o.start >= t.start && o.start < t.start + t.duration)
@@ -78,10 +87,10 @@ export function NarrationButton({ projectId, sequenceId, tracks, timeline }: Pro
       }
       if (latest.current !== signature) throw Error('A sequência mudou. Gere a sugestão novamente.')
       setTexts(previous => ({ ...previous, [last.scene.id]: text! }))
-      const audioKey = JSON.stringify([last.scene.id, voice, text])
+      const audioKey = JSON.stringify([last.scene.id, account, voice, text])
       if (!prepared.current.has(audioKey) && !cache.current.has(audioKey)) {
         setProgress('Preparando a voz…')
-        const response = await fetch('/api/narration/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ voice, text }), signal })
+        const response = await fetch('/api/narration/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ account, voice, text }), signal })
         if (!response.ok) throw Error((await response.json()).error || 'Falha ao preparar a voz.')
         prepared.current.set(audioKey, await response.blob())
       }
@@ -112,16 +121,16 @@ export function NarrationButton({ projectId, sequenceId, tracks, timeline }: Pro
         if (!text) continue
         ensureCurrent()
         setProgress(`Gerando cena ${index + 1} de ${timeline.length}…`)
-        const key = JSON.stringify([scene.scene.id, voice, text])
+        const key = JSON.stringify([scene.scene.id, account, voice, text])
         let source = cache.current.get(key)
         if (!source) {
           let audio = prepared.current.get(key)
           if (!audio) {
-            const response = await fetch('/api/narration/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ voice, text }), signal })
+            const response = await fetch('/api/narration/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ account, voice, text }), signal })
             if (!response.ok) throw Error((await response.json().catch(() => ({}))).error || 'Falha ao gerar a narração.')
             audio = await response.blob()
           }
-          const file = new File([audio], `Narração - Cena ${index + 1} - ${voice}.wav`, { type: 'audio/wav' })
+          const file = new File([audio], `Narração - Cena ${index + 1} - ${voice}.${eleven ? 'mp3' : 'wav'}`, { type: audio.type })
           ensureCurrent()
           const asset = await upload.mutateAsync({ project_id: projectId, sequenceId, narration: true, type: 'audio', file, signal })
           const duration = asset.duration_seconds ?? asset.duration
@@ -157,9 +166,17 @@ export function NarrationButton({ projectId, sequenceId, tracks, timeline }: Pro
     <Dialog open={open} onOpenChange={value => { if (!job.current) setOpen(value) }}>
       <DialogContent className="max-h-[85dvh] overflow-y-auto">
         <DialogHeader><DialogTitle>Gerar narração</DialogTitle><DialogDescription>Escreva a fala de cada cena. Deixe o campo vazio para manter a cena sem narração.</DialogDescription></DialogHeader>
-        <label className="grid gap-1 text-sm">Voz do Gemini
+        <label className="grid gap-1 text-sm">Conta de narra��o
+          <select value={account} disabled={!!progress} onChange={e => {
+            setAccount(e.target.value)
+            setVoice(e.target.value.startsWith('elevenlabs') ? elevenVoices[0].id : narrationVoices[0])
+          }}>
+            {['google', 'elevenlabs', ...accounts].map(id => <option key={id} value={id}>{id.replace(/^google/, 'Gemini').replace(/^elevenlabs/, 'ElevenLabs').replace(':', ' � ')}</option>)}
+          </select>
+        </label>
+        <label className="grid gap-1 text-sm">Voz
           <select className="rounded-md border bg-background p-2" value={voice} disabled={!!progress} onChange={e => setVoice(e.target.value)}>
-            {narrationVoices.map(v => <option key={v}>{v}</option>)}
+            {eleven ? elevenVoices.map(v => <option key={v.id} value={v.id}>{v.name}</option>) : narrationVoices.map(v => <option key={v}>{v}</option>)}
           </select>
         </label>
         {timeline.map((scene, i) => <label key={scene.scene.id} className="grid gap-1 text-sm">
