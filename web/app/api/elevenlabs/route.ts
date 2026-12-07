@@ -20,11 +20,24 @@ export async function POST(request: Request) {
  const parsed=z.discriminatedUnion('action',[
    z.object({action:z.literal('music'),prompt:z.string().trim().min(1).max(2000),seconds:z.number().int().min(3).max(60)}),
    z.object({action:z.literal('usage')})
- ]).and(z.object({account:z.string().regex(/^elevenlabs(:[A-Za-z0-9_-]{1,40})?$/)})).safeParse(await request.json().catch(()=>null))
+ ]).and(z.object({account:z.string().regex(/^(elevenlabs|google)(:[A-Za-z0-9_-]{1,40})?$/)})).safeParse(await request.json().catch(()=>null))
  if(!parsed.success)return fail('Confira a conta e os parâmetros.',400)
  try {
    const data=parsed.data,key=await effectiveApiKey(user.id,data.account,user.isAdmin)
-   if(!key)return fail('Configure a chave ElevenLabs.',428)
+   if(!key)return fail('Configure a chave da conta escolhida.',428)
+   if(data.account.split(':')[0]==='google'){
+     if(data.action!=='music')return fail('Consulta disponível apenas para ElevenLabs.',400)
+     const response=await fetch('https://generativelanguage.googleapis.com/v1beta/interactions',{
+       method:'POST', signal:request.signal,
+       headers:{'Content-Type':'application/json','Api-Revision':'2026-05-20','x-goog-api-key':key},
+       body:JSON.stringify({model:'lyria-3.5',input:`Crie uma única trilha instrumental de ${data.seconds} segundos, sem voz nem letra. ${data.prompt}`})
+     })
+     if(!response.ok)return fail('O Google recusou o pedido. Confira o acesso ao Lyria, o faturamento e a cota desta conta.',response.status)
+     const output=z.object({steps:z.array(z.object({type:z.string(),content:z.array(z.object({type:z.string(),data:z.string().optional()})).optional()}))}).parse(await response.json())
+     const audio=output.steps.filter(s=>s.type==='model_output').flatMap(s=>s.content||[]).find(p=>p.type==='audio'&&p.data)
+     if(!audio?.data)return fail('O Google não retornou áudio.',502)
+     return new Response(Buffer.from(audio.data,'base64'),{headers:{'Content-Type':'audio/mpeg','Cache-Control':'no-store'}})
+   }
    const music=data.action==='music'
    const response=await fetch('https://api.elevenlabs.io/v1/'+(music?'music':'user/subscription'),{
      method:music?'POST':'GET',headers:{'xi-api-key':key,'Content-Type':'application/json'},
@@ -35,5 +48,5 @@ export async function POST(request: Request) {
    if(music)return new Response(response.body,{headers:{'Content-Type':'audio/mpeg','Cache-Control':'no-store'}})
    const subscription=await response.json()
    return NextResponse.json({used:subscription.character_count,limit:subscription.character_limit})
- }catch{return fail('ElevenLabs indisponível. Tente novamente.',502)}
+ }catch{return fail('Serviço de música indisponível. Tente novamente.',502)}
 }

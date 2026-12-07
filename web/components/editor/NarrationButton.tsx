@@ -54,7 +54,7 @@ export function NarrationButton({ projectId, sequenceId, tracks, timeline }: Pro
   const suggestions = useRef(new Map<string, string>())
   const prepared = useRef(new Map<string, Blob>())
 
-  async function suggestFinale() {
+  async function suggestFinale(purpose: 'finale' | 'music' = 'finale') {
     if (job.current || !timeline.length) return
     const controller = new AbortController()
     job.current = controller
@@ -65,7 +65,7 @@ export function NarrationButton({ projectId, sequenceId, tracks, timeline }: Pro
       timeline.flatMap(t => t.videoAsset ? [{ assetId: t.videoAsset.id, start: t.start, duration: t.duration, offset: t.trim, rate: t.rate }] : []),
       tracks.narrationTrack.filter(n => (n.volume ?? 1) > 0).map(n => ({ assetId: n.asset_id, start: n.start, duration: n.duration, offset: n.in_point || 0, rate: n.speed || 1 })),
     )
-    const key = JSON.stringify([sources, last.scene.id, last.duration])
+    const key = JSON.stringify([purpose, sources, last.scene.id, purpose === 'music' ? seconds : last.duration])
     setError('')
     try {
       let text = suggestions.current.get(key)
@@ -81,14 +81,15 @@ export function NarrationButton({ projectId, sequenceId, tracks, timeline }: Pro
         }
         const transcript = cues.sort((a, b) => a.start - b.start).map(c => c.text).join(' ')
         if (!transcript.trim()) throw Error('Nenhuma fala encontrada para sugerir o encerramento.')
-        setProgress('Escrevendo a situação final…')
-        const response = await fetch('/api/narration/finale', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ transcript, duration: last.duration }), signal })
+        setProgress(purpose === 'music' ? 'Sugerindo trilha…' : 'Escrevendo a situação final…')
+        const response = await fetch('/api/narration/finale', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ purpose, transcript, duration: purpose === 'music' ? seconds : last.duration }), signal })
         const data = await response.json()
         if (!response.ok) throw Error(data.error)
         text = String(data.text)
         suggestions.current.set(key, text)
       }
       if (latest.current !== signature) throw Error('A sequência mudou. Gere a sugestão novamente.')
+      if (purpose === 'music') { setPrompt(text); return }
       setTexts(previous => ({ ...previous, [last.scene.id]: text! }))
       const audioKey = JSON.stringify([last.scene.id, account, voice, text])
       if (!prepared.current.has(audioKey) && !cache.current.has(audioKey)) {
@@ -168,7 +169,7 @@ export function NarrationButton({ projectId, sequenceId, tracks, timeline }: Pro
 
   const [musicOpen,setMusicOpen]=useState(false)
   const [prompt,setPrompt]=useState('')
-  const [seconds,setSeconds]=useState(30)
+  const [seconds,setSeconds]=useState(60)
   const [musicAccount,setMusicAccount]=useState('elevenlabs')
   async function generateMusic(){
     if(job.current)return
@@ -188,10 +189,12 @@ export function NarrationButton({ projectId, sequenceId, tracks, timeline }: Pro
     finally{job.current=null;setProgress('')}
   }
   return <>
-    <Button size="sm" variant="outline" disabled={!!progress} onClick={()=>{loadAccounts();setMusicOpen(true)}}>Adicionar música</Button>
+    <Button size="sm" variant="outline" disabled={!!progress} onClick={()=>{loadAccounts();setError('');setMusicOpen(true)}}>Adicionar música</Button>
     <Dialog open={musicOpen} onOpenChange={value=>{if(!job.current)setMusicOpen(value)}}>
-      <DialogContent><DialogHeader><DialogTitle>Adicionar música</DialogTitle><DialogDescription>Gere uma faixa instrumental com ElevenLabs.</DialogDescription></DialogHeader>
-        <label>Conta <select value={musicAccount} onChange={e=>setMusicAccount(e.target.value)}>{['elevenlabs',...accounts.filter(id=>id.startsWith('elevenlabs:'))].map(id=><option key={id}>{id}</option>)}</select></label>
+      <DialogContent><DialogHeader><DialogTitle>Adicionar música</DialogTitle><DialogDescription>Gere uma faixa instrumental com ElevenLabs ou Google Lyria.</DialogDescription></DialogHeader>
+        <label>Conta <select value={musicAccount} onChange={e=>setMusicAccount(e.target.value)}>{['elevenlabs','google',...accounts].map(id=><option key={id} value={id}>{id.replace(/^google/,'Google · Lyria').replace(/^elevenlabs/,'ElevenLabs').replace(':',' · ')}</option>)}</select></label>
+        <Button variant="outline" disabled={!!progress || !timeline.length} onClick={()=>suggestFinale('music')}>Sugerir música</Button>
+        {error && <p role="alert">{error}</p>}
         <label>Descrição da música<textarea className="block w-full" maxLength={2000} value={prompt} onChange={e=>setPrompt(e.target.value)}/></label>
         <label>Duração em segundos <input type="number" min={3} max={60} value={seconds} onChange={e=>setSeconds(Number(e.target.value))}/></label>
         <Button disabled={!!progress||!prompt.trim()||!Number.isInteger(seconds)||seconds<3||seconds>60} onClick={generateMusic}>{progress||'Gerar e adicionar música'}</Button>
@@ -218,7 +221,7 @@ export function NarrationButton({ projectId, sequenceId, tracks, timeline }: Pro
           Cena {i + 1} · {scene.duration.toFixed(1)} s
           <textarea className="rounded-md border bg-background p-2" rows={2} maxLength={600} disabled={!!progress} value={texts[scene.scene.id] || ''} onChange={e => setTexts({ ...texts, [scene.scene.id]: e.target.value })}/>
         </label>)}
-        <Button type="button" variant="outline" disabled={!!progress} onClick={suggestFinale}>Sugerir Narração de Situação Final</Button>
+        <Button type="button" variant="outline" disabled={!!progress} onClick={()=>suggestFinale()}>Sugerir Narração de Situação Final</Button>
         {tracks.narrationTrack.length > 0 && <p className="text-sm text-muted-foreground">A nova narração substituirá a faixa de narração desta sequência.</p>}
         {progress && open && <p role="status">Essa ação pode demorar alguns minutos. Aguarde.</p>}
         {error && <p role="alert" className="text-sm text-destructive">{error} <a className="underline" href="/settings/api-keys" target="_blank" rel="noreferrer">Chaves de API</a></p>}
