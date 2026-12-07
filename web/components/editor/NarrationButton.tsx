@@ -89,7 +89,7 @@ export function NarrationButton({ projectId, sequenceId, tracks, timeline }: Pro
         suggestions.current.set(key, text)
       }
       if (latest.current !== signature) throw Error('A sequência mudou. Gere a sugestão novamente.')
-      if (purpose === 'music') { setPrompt(text); return }
+      if (purpose === 'music') { saveMusicPrompt(text); return }
       setTexts(previous => ({ ...previous, [last.scene.id]: text! }))
       const audioKey = JSON.stringify([last.scene.id, account, voice, text])
       if (!prepared.current.has(audioKey) && !cache.current.has(audioKey)) {
@@ -169,6 +169,15 @@ export function NarrationButton({ projectId, sequenceId, tracks, timeline }: Pro
 
   const [musicOpen,setMusicOpen]=useState(false)
   const [prompt,setPrompt]=useState('')
+  const promptStorageKey = `syncexpress.musicPrompt.${projectId}.${sequenceId}`
+  useEffect(() => {
+    try { setPrompt(localStorage.getItem(promptStorageKey) ?? '') }
+    catch { setPrompt('') }
+  }, [promptStorageKey])
+  function saveMusicPrompt(value: string) {
+    setPrompt(value)
+    try { localStorage.setItem(promptStorageKey, value) } catch {}
+  }
   const [seconds,setSeconds]=useState(60)
   const [musicAccount,setMusicAccount]=useState('elevenlabs')
   async function generateMusic(){
@@ -195,7 +204,7 @@ export function NarrationButton({ projectId, sequenceId, tracks, timeline }: Pro
         <label>Conta <select value={musicAccount} onChange={e=>setMusicAccount(e.target.value)}>{['elevenlabs','google',...accounts].map(id=><option key={id} value={id}>{id.replace(/^google/,'Google · Lyria').replace(/^elevenlabs/,'ElevenLabs').replace(':',' · ')}</option>)}</select></label>
         <Button variant="outline" disabled={!!progress || !timeline.length} onClick={()=>suggestFinale('music')}>Sugerir música</Button>
         {error && <p role="alert">{error}</p>}
-        <label>Descrição da música<textarea className="block w-full" maxLength={2000} value={prompt} onChange={e=>setPrompt(e.target.value)}/></label>
+        <label>Descrição da música<textarea className="block w-full" maxLength={2000} value={prompt} onChange={e=>saveMusicPrompt(e.target.value)}/></label>
         <label>Duração em segundos <input type="number" min={3} max={60} value={seconds} onChange={e=>setSeconds(Number(e.target.value))}/></label>
         <Button disabled={!!progress||!prompt.trim()||!Number.isInteger(seconds)||seconds<3||seconds>60} onClick={generateMusic}>{progress||'Gerar e adicionar música'}</Button>
       </DialogContent>
