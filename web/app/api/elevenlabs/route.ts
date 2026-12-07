@@ -32,7 +32,18 @@ export async function POST(request: Request) {
        headers:{'Content-Type':'application/json','Api-Revision':'2026-05-20','x-goog-api-key':key},
        body:JSON.stringify({model:'lyria-3.5',input:`Crie uma única trilha instrumental de ${data.seconds} segundos, sem voz nem letra. ${data.prompt}`})
      })
-     if(!response.ok)return fail('O Google recusou o pedido. Confira o acesso ao Lyria, o faturamento e a cota desta conta.',response.status)
+     if (!response.ok) {
+       const result = await response.json().catch(() => null)
+       const reason = typeof result?.error?.status === 'string' ? result.error.status : ''
+       const messages: Record<string, string> = {
+         UNAUTHENTICATED: 'A chave Google desta conta foi recusada. Confira a chave em Chaves de API.',
+         PERMISSION_DENIED: 'Esta chave não tem acesso ao Lyria. Confira as permissões e o faturamento do projeto Google.',
+         RESOURCE_EXHAUSTED: 'A cota do Google Lyria desta conta foi atingida. Confira os limites e o faturamento do projeto.',
+         NOT_FOUND: 'O modelo Lyria não está disponível para esta conta ou região.',
+         INVALID_ARGUMENT: 'O Google não aceitou os dados enviados para criar a música.',
+       }
+       return fail(messages[reason] || `O Google recusou a geração (HTTP ${response.status}${reason ? ', ' + reason : ''}).`, response.status)
+     }
      const output=z.object({steps:z.array(z.object({type:z.string(),content:z.array(z.object({type:z.string(),data:z.string().optional()})).optional()}))}).parse(await response.json())
      const audio=output.steps.filter(s=>s.type==='model_output').flatMap(s=>s.content||[]).find(p=>p.type==='audio'&&p.data)
      if(!audio?.data)return fail('O Google não retornou áudio.',502)
