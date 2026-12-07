@@ -69,7 +69,7 @@ export function NarrationButton({ projectId, sequenceId, tracks, timeline }: Pro
         }
         const speed = Math.max(1, source.duration / scene.duration)
         if (speed > 2) throw Error(`O texto da cena ${index + 1} ficou longo para o corte. Encurte a fala e tente novamente.`)
-        clips.push({ asset_id: source.assetId, start: scene.start, duration: Math.min(source.duration, scene.duration), speed, volume: 1 })
+        clips.push({ scene_id: scene.scene.id, scene_timing: { start: scene.start, duration: scene.duration }, asset_id: source.assetId, start: scene.start, duration: Math.min(source.duration, scene.duration), speed, volume: 1 })
       }
       ensureCurrent()
       if (!clips.length) return

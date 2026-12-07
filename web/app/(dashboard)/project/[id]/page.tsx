@@ -151,6 +151,10 @@ export default function ProjectPage({ params }: ProjectPageProps) {
   const knownSubs = useMemo(() => new Set(tracks.subprojects.map((s) => s.id)), [tracks.subprojects])
   const subScenes = useMemo(() => scenesOf(scenes || [], subId, knownSubs), [scenes, subId, knownSubs])
   const timeline = useMemo(() => buildTimeline(subScenes, assets || []), [subScenes, assets])
+  const syncNarration = tracks.syncNarration
+  useEffect(() => {
+    if (scenes && assets) syncNarration(timeline, assets)
+  }, [timeline, assets, scenes, syncNarration])
   const narrationTrack = tracks.narrationTrack
   useNarrationSpeechMute(id, subId, timeline, narrationTrack)
   const syncSettings = useMemo(() => withDefaults(tracks.sub.source_settings?.sync ?? project?.settings?.sync), [project, tracks.sub])

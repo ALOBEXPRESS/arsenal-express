@@ -172,8 +172,10 @@ export interface SceneProps {
 export interface NarrationSegment {
   /** Zero is the original narration lane. */
   lane?: number
-  /** Scene whose embedded audio was extracted into this segment. */
+  /** Scene associated with generated or extracted narration. */
   scene_id?: string
+  /** Last scene timing used to keep generated narration synchronized. */
+  scene_timing?: { start: number; duration: number }
   volume?: number
   in_point?: number
   asset_id: string

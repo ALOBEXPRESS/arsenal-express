@@ -427,12 +427,13 @@ interface LaneClipProps {
   label: string
   meta: string
   tone: 'overlay' | 'audio' | 'adjust'
+  selectionKind?: 'narration'
   thumb?: string
   onSelect: () => void
   onCommit: (patch: { start: number; duration: number }) => void
 }
 
-function LaneClip({ id, start, duration, pps, selected, maxDuration, boundaryEnd, snapTo, onSnap, label, meta, tone, thumb, onSelect, onCommit, ducking }: LaneClipProps) {
+function LaneClip({ id, start, duration, pps, selected, maxDuration, boundaryEnd, snapTo, onSnap, label, meta, tone, thumb, onSelect, onCommit, ducking, selectionKind }: LaneClipProps) {
   const [draft, setDraft] = useState<{ start: number; duration: number } | null>(null)
   const s = draft?.start ?? start
   const d = draft?.duration ?? duration
@@ -497,7 +498,7 @@ function LaneClip({ id, start, duration, pps, selected, maxDuration, boundaryEnd
   const width = Math.max(d * pps, 8)
   const block = (
     <div
-      data-clip data-selection-kind={tone === "audio" ? "audio" : tone === "adjust" ? "adjust" : "overlay"} data-selection-id={id}
+      data-clip data-selection-kind={selectionKind ?? (tone === "audio" ? "audio" : tone === "adjust" ? "adjust" : "overlay")} data-selection-id={id}
       role="button"
       tabIndex={0}
       aria-pressed={selected}
@@ -1979,40 +1980,24 @@ export function Timeline({
                   {narrationTrack.map((seg, i) => {
                     if (narrationLane(seg) !== lane) return null
                     const a = assetById.get(seg.asset_id)
-                    const w = seg.duration * scale
-                    const sel = isSelected('narration', String(i))
                     return (
-                      <div
+                      <LaneClip
                         key={i}
-                        data-clip data-selection-kind="narration" data-selection-id={String(i)}
-                        role="button"
-                        tabIndex={0}
-                        aria-pressed={sel}
-                        aria-label={`Narração ${a?.filename ?? ''}, ${formatClock(seg.start)} a ${formatClock(seg.start + seg.duration)}`}
-                        onPointerDown={(e) => e.stopPropagation()}
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          select({ kind: 'narration', id: String(i) })
-                          onSeek(timeAt(e.clientX))
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault()
-                            select({ kind: 'narration', id: String(i) })
-                          }
-                        }}
-                        className={cn(
-                          'absolute inset-y-0 cursor-pointer overflow-hidden rounded-sm border bg-brand-cyan/20',
-                          sel ? 'z-10 border-brand-cyan ring-1 ring-brand-cyan' : 'border-brand-cyan/50 hover:border-brand-cyan'
-                        )}
-                        style={{ left: seg.start * scale, width: w }}
-                        title={a?.filename}
-                      >
-                        <Waveform seed={seg.asset_id} width={w} className="bg-brand-cyan/80" />
-                        <span className="pointer-events-none absolute left-1.5 top-0.5 truncate font-mono text-[9px] font-semibold text-brand-cyan">
-                          {a?.filename} · {formatTime(seg.duration)}
-                        </span>
-                      </div>
+                        id={String(i)}
+                        selectionKind="narration"
+                        start={seg.start}
+                        duration={seg.duration}
+                        pps={scale}
+                        selected={isSelected('narration', String(i))}
+                        snapTo={snapWithPlayhead().filter(t => t !== seg.start && t !== seg.start + seg.duration)}
+                        onSnap={setAudioSnapGuide}
+                        maxDuration={sourceMax(seg.asset_id, seg.speed || 1, seg.in_point)}
+                        label={a?.filename || 'Narração'}
+                        meta={formatTime(seg.duration)}
+                        tone="audio"
+                        onSelect={() => select({ kind: 'narration', id: String(i) })}
+                        onCommit={patch => tracks.updateNarration(i, patch)}
+                      />
                     )
                   })}
                   {lane === 0 && dropHint?.lane === 'narration' && <DropMarker x={dropHint.time * scale} />}

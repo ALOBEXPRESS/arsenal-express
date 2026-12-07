@@ -1,3 +1,5 @@
+import { syncSceneNarration } from '@/lib/audio/syncSceneNarration'
+import type { TimedScene } from '@/lib/timeline'
 // Lanes of the active subproject (narration, overlays, extra audio, adjustment layers) +
 // subproject management. Stored in projects.config.subprojects (no schema change).
 // Edits update the React Query cache at once (preview follows live) and are persisted
@@ -242,7 +244,17 @@ export function useTracks(projectId: string, subId: string) {
       await flush(true)
   }
 
+  const syncNarration = useCallback((timeline: TimedScene[], assets: Asset[]) => {
+    const current = read().find(s => s.id === subId)
+    if (!current) return
+    const next = syncSceneNarration(current.narration_track, timeline, assets)
+    if (next.some((segment, index) => segment !== current.narration_track[index])) {
+      commit(() => ({ narration_track: next }))
+    }
+  }, [read, commit, subId])
+
   return {
+    syncNarration,
     flush,
     saveAudioDucking: (speech: NonNullable<AudioClip['ducking_speech']>) => saveSequenceEdit(s => ({
       audio_clips: s.audio_clips.map(c => c.ducking ? { ...c, ducking_speech: { ...c.ducking_speech, ...speech } } : c),
