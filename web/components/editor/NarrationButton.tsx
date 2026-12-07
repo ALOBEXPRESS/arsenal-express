@@ -48,6 +48,8 @@ export function NarrationButton({ projectId, sequenceId, tracks, timeline }: Pro
       if (latest.current !== signature) throw Error('A timeline mudou. Confira os trechos e tente novamente.')
     }
     setError('')
+    setOpen(false)
+    setProgress('Gerando narração…')
     try {
       for (const [index, scene] of timeline.entries()) {
         const text = texts[scene.scene.id]?.trim()
@@ -79,7 +81,11 @@ export function NarrationButton({ projectId, sequenceId, tracks, timeline }: Pro
         setOpen(false)
       }
     } catch (cause) {
-      if (!signal.aborted) setError(cause instanceof Error ? cause.message : 'Falha ao gerar narração.')
+      if (!signal.aborted) {
+        const message = cause instanceof Error ? cause.message : 'Falha ao gerar narração.'
+        setError(message)
+        toast.error(message)
+      }
     } finally {
       job.current = null
       if (!signal.aborted) setProgress('')
@@ -87,7 +93,7 @@ export function NarrationButton({ projectId, sequenceId, tracks, timeline }: Pro
   }
 
   return <>
-    <Button size="sm" variant="outline" disabled={!timeline.length} onClick={show}>Gerar narração</Button>
+    <Button size="sm" variant="outline" disabled={!timeline.length || !!progress} onClick={show}>{progress || 'Gerar narração'}</Button>
     <Dialog open={open} onOpenChange={value => { if (!job.current) setOpen(value) }}>
       <DialogContent className="max-h-[85dvh] overflow-y-auto">
         <DialogHeader><DialogTitle>Gerar narração</DialogTitle><DialogDescription>Escreva a fala de cada cena. Deixe o campo vazio para manter a cena sem narração.</DialogDescription></DialogHeader>

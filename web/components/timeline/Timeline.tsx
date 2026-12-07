@@ -596,7 +596,7 @@ function LaneClip({ id, start, duration, pps, selected, maxDuration, boundaryEnd
   if (!ducking) return block
   return <ContextMenu.Root><ContextMenu.Trigger asChild>{block}</ContextMenu.Trigger>
     <ContextMenu.Portal><ContextMenu.Content className="z-50 min-w-48 rounded-lg border border-border bg-surface-1 p-1 shadow-xl">
-      <ContextMenu.CheckboxItem checked={ducking.enabled} disabled={ducking.analyzing && !ducking.enabled}
+      <ContextMenu.CheckboxItem checked={ducking.enabled}
         onCheckedChange={ducking.toggle}
         className="flex cursor-pointer items-center gap-2 rounded px-3 py-2 text-sm outline-none focus:bg-surface-3 data-[disabled]:opacity-50">
         <ContextMenu.ItemIndicator>✓</ContextMenu.ItemIndicator>
