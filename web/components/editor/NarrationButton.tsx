@@ -6,6 +6,8 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useUploadAsset } from '@/lib/hooks/useAssets'
 import type { Tracks } from '@/lib/hooks/useTracks'
+import { captionCues, sequenceCaptionSources } from '@/lib/captions'
+import { transcribeAsset } from '@/lib/transcription'
 import { narrationVoices } from '@/lib/narrationVoices'
 import type { TimedScene } from '@/lib/timeline'
 import type { NarrationSegment } from '@/types/project'
@@ -37,6 +39,60 @@ export function NarrationButton({ projectId, sequenceId, tracks, timeline }: Pro
     setOpen(true)
   }
 
+  const suggestions = useRef(new Map<string, string>())
+  const prepared = useRef(new Map<string, Blob>())
+
+  async function suggestFinale() {
+    if (job.current || !timeline.length) return
+    const controller = new AbortController()
+    job.current = controller
+    const { signal } = controller
+    const last = timeline[timeline.length - 1]
+    const end = last.start + last.duration
+    const sources = sequenceCaptionSources(
+      timeline.flatMap(t => t.videoAsset ? [{ assetId: t.videoAsset.id, start: t.start, duration: t.duration, offset: t.trim, rate: t.rate }] : []),
+      tracks.narrationTrack.filter(n => (n.volume ?? 1) > 0).map(n => ({ assetId: n.asset_id, start: n.start, duration: n.duration, offset: n.in_point || 0, rate: n.speed || 1 })),
+    )
+    const key = JSON.stringify([sources, last.scene.id, last.duration])
+    setError('')
+    try {
+      let text = suggestions.current.get(key)
+      if (!text) {
+        setProgress('Transcrevendo a novela…')
+        const cues = []
+        const transcripts = new Map<string, Awaited<ReturnType<typeof transcribeAsset>>>()
+        for (const source of sources) {
+          signal.throwIfAborted()
+          const transcript = transcripts.get(source.assetId) ?? await transcribeAsset(source.assetId)
+          transcripts.set(source.assetId, transcript)
+          cues.push(...captionCues(transcript.segments, source, end))
+        }
+        const transcript = cues.sort((a, b) => a.start - b.start).map(c => c.text).join(' ')
+        if (!transcript.trim()) throw Error('Nenhuma fala encontrada para sugerir o encerramento.')
+        setProgress('Escrevendo a situação final…')
+        const response = await fetch('/api/narration/finale', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ transcript, duration: last.duration }), signal })
+        const data = await response.json()
+        if (!response.ok) throw Error(data.error)
+        text = String(data.text)
+        suggestions.current.set(key, text)
+      }
+      if (latest.current !== signature) throw Error('A sequência mudou. Gere a sugestão novamente.')
+      setTexts(previous => ({ ...previous, [last.scene.id]: text! }))
+      const audioKey = JSON.stringify([last.scene.id, voice, text])
+      if (!prepared.current.has(audioKey) && !cache.current.has(audioKey)) {
+        setProgress('Preparando a voz…')
+        const response = await fetch('/api/narration/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ voice, text }), signal })
+        if (!response.ok) throw Error((await response.json()).error || 'Falha ao preparar a voz.')
+        prepared.current.set(audioKey, await response.blob())
+      }
+    } catch (cause) {
+      if (!signal.aborted) setError(cause instanceof Error ? cause.message : 'Falha ao sugerir a situação final.')
+    } finally {
+      job.current = null
+      if (!signal.aborted) setProgress('')
+    }
+  }
+
   async function generate() {
     if (job.current) return
     const controller = new AbortController()
@@ -59,9 +115,13 @@ export function NarrationButton({ projectId, sequenceId, tracks, timeline }: Pro
         const key = JSON.stringify([scene.scene.id, voice, text])
         let source = cache.current.get(key)
         if (!source) {
-          const response = await fetch('/api/narration/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ voice, text }), signal })
-          if (!response.ok) throw Error((await response.json().catch(() => ({}))).error || 'Falha ao gerar a narração.')
-          const file = new File([await response.blob()], `Narração - Cena ${index + 1} - ${voice}.wav`, { type: 'audio/wav' })
+          let audio = prepared.current.get(key)
+          if (!audio) {
+            const response = await fetch('/api/narration/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ voice, text }), signal })
+            if (!response.ok) throw Error((await response.json().catch(() => ({}))).error || 'Falha ao gerar a narração.')
+            audio = await response.blob()
+          }
+          const file = new File([audio], `Narração - Cena ${index + 1} - ${voice}.wav`, { type: 'audio/wav' })
           ensureCurrent()
           const asset = await upload.mutateAsync({ project_id: projectId, sequenceId, narration: true, type: 'audio', file, signal })
           const duration = asset.duration_seconds ?? asset.duration
@@ -106,6 +166,7 @@ export function NarrationButton({ projectId, sequenceId, tracks, timeline }: Pro
           Cena {i + 1} · {scene.duration.toFixed(1)} s
           <textarea className="rounded-md border bg-background p-2" rows={2} maxLength={600} disabled={!!progress} value={texts[scene.scene.id] || ''} onChange={e => setTexts({ ...texts, [scene.scene.id]: e.target.value })}/>
         </label>)}
+        <Button type="button" variant="outline" disabled={!!progress} onClick={suggestFinale}>Sugerir Narração de Situação Final</Button>
         {tracks.narrationTrack.length > 0 && <p className="text-sm text-muted-foreground">A nova narração substituirá a faixa de narração desta sequência.</p>}
         {error && <p role="alert" className="text-sm text-destructive">{error} <a className="underline" href="/settings/api-keys" target="_blank" rel="noreferrer">Chaves de API</a></p>}
         <DialogFooter><Button disabled={!!progress || !timeline.some(t => texts[t.scene.id]?.trim())} onClick={generate}>
