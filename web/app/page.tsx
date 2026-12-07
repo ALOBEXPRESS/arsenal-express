@@ -1,3 +1,4 @@
+import { createClient } from '@/lib/supabase/server'
 import Link from 'next/link'
 import { ArrowRight, CalendarClock, Check, Clapperboard } from 'lucide-react'
 import { Logo } from '@/components/brand/Logo'
@@ -23,12 +24,14 @@ const questions = [
   ['Onde consigo suporte?', 'Escreva para empresaalob@gmail.com. Se a dúvida for sobre aprovação, tenha o código do pedido em mãos.'],
 ]
 
-export default function Home() {
+export default async function Home() {
+  const client = await createClient()
+  const { data: { user } } = await client.auth.getUser()
   return <div className={styles.home}>
     <a className={styles.skip} href="#conteudo">Ir para o conteúdo</a>
     <header className={styles.header}><div className={styles.nav}>
       <HomeLogoLink />
-      <nav aria-label="Navegação principal"><a className={styles.sectionLink} href="#recursos">Recursos</a><a href="#planos">Planos</a><Link className={styles.login} href="/login">Entrar ↗</Link></nav>
+      <nav aria-label="Navegação principal"><a className={styles.sectionLink} href="#recursos">Recursos</a><a href="#planos">Planos</a><Link className={styles.login} href={user ? '/dashboard' : '/login'} prefetch={false}>{user ? 'Abrir painel ↗' : 'Entrar ↗'}</Link></nav>
     </div></header>
     <main id="conteudo" className={styles.wrap}>
       <HomeHero />

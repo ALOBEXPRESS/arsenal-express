@@ -13,8 +13,14 @@ export async function updateSession(request: NextRequest) {
       },
     },
   })
+  const finish = (result: NextResponse) => {
+    response.cookies.getAll().forEach(cookie => result.cookies.set(cookie))
+    result.headers.set('Cache-Control', 'private, no-store')
+    return result
+  }
   const { data: { user } } = await supabase.auth.getUser()
   const path = request.nextUrl.pathname
+  if (user && path === '/login') return finish(NextResponse.redirect(new URL('/dashboard', request.url)))
   const protectedApi = path.startsWith('/api/') && path !== '/api/auth/login' && path !== '/api/access-requests' && path !== '/api/tiktok/webhook'
   const protectedPage = ['/dashboard', '/project', '/admin', '/tiktok'].some(prefix => path === prefix || path.startsWith(prefix + '/'))
   if (user && (protectedApi || protectedPage)) {
@@ -23,11 +29,9 @@ export async function updateSession(request: NextRequest) {
       const denied = protectedApi
         ? NextResponse.json({ error: 'Acesso restrito a e-mails autorizados. Contate empresaalob@gmail.com.' }, { status: error ? 503 : 403 })
         : NextResponse.redirect(new URL('/access-pending', request.url))
-      response.cookies.getAll().forEach(cookie => denied.cookies.set(cookie))
-      denied.headers.set('Cache-Control', 'private, no-store')
-      return denied
+      return finish(denied)
     }
     response.headers.set('Cache-Control', 'private, no-store')
   }
-  return response
+  return path === '/' || path === '/login' || protectedApi || protectedPage ? finish(response) : response
 }

@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ACCESS_ADMIN_EMAIL, ACCESS_REQUEST_URL } from "@/lib/system-access";
 
@@ -10,7 +9,6 @@ export default function LoginPage() {
   const [password, setSenha] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const router = useRouter();
 
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -23,8 +21,8 @@ export default function LoginPage() {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Não foi possível entrar.');
 
-      router.push("/dashboard");
-      router.refresh();
+      // Start a fresh server request after the API has persisted the session cookies.
+      window.location.replace("/dashboard");
     } catch (err: any) {
       setError(err.message || "Failed to sign in");
     } finally {
