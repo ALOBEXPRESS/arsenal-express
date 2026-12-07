@@ -1,171 +1,171 @@
-'use client'
-
-import { useEffect, useRef, useState } from 'react'
-import { toast } from 'sonner'
-import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { useUploadAsset } from '@/lib/hooks/useAssets'
-import type { Tracks } from '@/lib/hooks/useTracks'
-import { captionCues, sequenceCaptionSources } from '@/lib/captions'
-import { transcribeAsset } from '@/lib/transcription'
-import { narrationVoices } from '@/lib/narrationVoices'
-import type { TimedScene } from '@/lib/timeline'
-import type { NarrationSegment } from '@/types/project'
-
-type Props = { projectId: string; sequenceId: string; tracks: Tracks; timeline: TimedScene[] }
-
-export function NarrationButton({ projectId, sequenceId, tracks, timeline }: Props) {
-  const upload = useUploadAsset()
-  const [open, setOpen] = useState(false)
-  const [account, setAccount] = useState('google')
-  const [accounts, setAccounts] = useState<string[]>([])
-  const elevenVoices = [{ id: 'JBFqnCBsd6RMkjVDRZzb', name: 'George' }, { id: 'Xb7hH8MSUJpSbSDYk0k2', name: 'Alice' }]
-  const eleven = account.split(':')[0] === 'elevenlabs'
-  const [voice, setVoice] = useState<string>(narrationVoices[0])
-  const [texts, setTexts] = useState<Record<string, string>>({})
-  const [progress, setProgress] = useState('')
-  const [error, setError] = useState('')
-  const job = useRef<AbortController | null>(null)
-  const cache = useRef(new Map<string, { assetId: string; duration: number }>())
-  const signature = JSON.stringify([timeline.map(t => [t.scene.id, t.start, t.duration, t.trim, t.rate]), tracks.narrationTrack])
-  const latest = useRef(signature)
-  latest.current = signature
-  useEffect(() => () => job.current?.abort(), [])
-
-  function loadAccounts() {
-    void fetch('/api/settings/api-keys', { cache: 'no-store' }).then(async response => {
-      if (!response.ok) throw Error()
-      const data = await response.json()
-      setAccounts(data.keys.map((key: {provider: string}) => key.provider).filter((id: string) => id.includes(':')))
-    }).catch(() => toast.error('Não foi possível carregar as contas adicionais.'))
+'use client'
+
+import { useEffect, useRef, useState } from 'react'
+import { toast } from 'sonner'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { useUploadAsset } from '@/lib/hooks/useAssets'
+import type { Tracks } from '@/lib/hooks/useTracks'
+import { captionCues, sequenceCaptionSources } from '@/lib/captions'
+import { transcribeAsset } from '@/lib/transcription'
+import { narrationVoices } from '@/lib/narrationVoices'
+import type { TimedScene } from '@/lib/timeline'
+import type { NarrationSegment } from '@/types/project'
+
+type Props = { projectId: string; sequenceId: string; tracks: Tracks; timeline: TimedScene[] }
+
+export function NarrationButton({ projectId, sequenceId, tracks, timeline }: Props) {
+  const upload = useUploadAsset()
+  const [open, setOpen] = useState(false)
+  const [account, setAccount] = useState('google')
+  const [accounts, setAccounts] = useState<string[]>([])
+  const elevenVoices = [{ id: 'JBFqnCBsd6RMkjVDRZzb', name: 'George' }, { id: 'Xb7hH8MSUJpSbSDYk0k2', name: 'Alice' }]
+  const eleven = account.split(':')[0] === 'elevenlabs'
+  const [voice, setVoice] = useState<string>(narrationVoices[0])
+  const [texts, setTexts] = useState<Record<string, string>>({})
+  const [progress, setProgress] = useState('')
+  const [error, setError] = useState('')
+  const job = useRef<AbortController | null>(null)
+  const cache = useRef(new Map<string, { assetId: string; duration: number }>())
+  const signature = JSON.stringify([timeline.map(t => [t.scene.id, t.start, t.duration, t.trim, t.rate]), tracks.narrationTrack])
+  const latest = useRef(signature)
+  latest.current = signature
+  useEffect(() => () => job.current?.abort(), [])
+
+  function loadAccounts() {
+    void fetch('/api/settings/api-keys', { cache: 'no-store' }).then(async response => {
+      if (!response.ok) throw Error()
+      const data = await response.json()
+      setAccounts(data.keys.map((key: {provider: string}) => key.provider).filter((id: string) => id.includes(':')))
+    }).catch(() => toast.error('Não foi possível carregar as contas adicionais.'))
   }
   function show() {
     loadAccounts()
-    setTexts(previous => Object.fromEntries(timeline.map(t => {
-      const script = t.scene.narration_text?.trim() || ''
-      const captions = tracks.overlays.filter(o => o.auto_caption && o.start >= t.start && o.start < t.start + t.duration)
-        .sort((a, b) => a.start - b.start).map(o => o.text_content).join(' ')
-      return [t.scene.id, previous[t.scene.id] ?? (captions || (/^cena\s*\d+$/i.test(script) ? '' : script))]
-    })))
-    setError('')
-    setOpen(true)
-  }
-
-  const suggestions = useRef(new Map<string, string>())
-  const prepared = useRef(new Map<string, Blob>())
-
-  async function suggestFinale() {
-    if (job.current || !timeline.length) return
-    const controller = new AbortController()
-    job.current = controller
-    const { signal } = controller
-    const last = timeline[timeline.length - 1]
-    const end = last.start + last.duration
-    const sources = sequenceCaptionSources(
-      timeline.flatMap(t => t.videoAsset ? [{ assetId: t.videoAsset.id, start: t.start, duration: t.duration, offset: t.trim, rate: t.rate }] : []),
-      tracks.narrationTrack.filter(n => (n.volume ?? 1) > 0).map(n => ({ assetId: n.asset_id, start: n.start, duration: n.duration, offset: n.in_point || 0, rate: n.speed || 1 })),
-    )
-    const key = JSON.stringify([sources, last.scene.id, last.duration])
-    setError('')
-    try {
-      let text = suggestions.current.get(key)
-      if (!text) {
-        setProgress('Transcrevendo a novelaâ€¦')
-        const cues = []
-        const transcripts = new Map<string, Awaited<ReturnType<typeof transcribeAsset>>>()
-        for (const source of sources) {
-          signal.throwIfAborted()
-          const transcript = transcripts.get(source.assetId) ?? await transcribeAsset(source.assetId)
-          transcripts.set(source.assetId, transcript)
-          cues.push(...captionCues(transcript.segments, source, end))
-        }
-        const transcript = cues.sort((a, b) => a.start - b.start).map(c => c.text).join(' ')
-        if (!transcript.trim()) throw Error('Nenhuma fala encontrada para sugerir o encerramento.')
-        setProgress('Escrevendo a situaÃ§Ã£o finalâ€¦')
-        const response = await fetch('/api/narration/finale', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ transcript, duration: last.duration }), signal })
-        const data = await response.json()
-        if (!response.ok) throw Error(data.error)
-        text = String(data.text)
-        suggestions.current.set(key, text)
-      }
-      if (latest.current !== signature) throw Error('A sequÃªncia mudou. Gere a sugestÃ£o novamente.')
-      setTexts(previous => ({ ...previous, [last.scene.id]: text! }))
-      const audioKey = JSON.stringify([last.scene.id, account, voice, text])
-      if (!prepared.current.has(audioKey) && !cache.current.has(audioKey)) {
-        setProgress('Preparando a vozâ€¦')
-        const response = await fetch('/api/narration/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ account, voice, text }), signal })
-        if (!response.ok) throw Error((await response.json()).error || 'Falha ao preparar a voz.')
-        prepared.current.set(audioKey, await response.blob())
-      }
-    } catch (cause) {
-      if (!signal.aborted) setError(cause instanceof Error ? cause.message : 'Falha ao sugerir a situaÃ§Ã£o final.')
-    } finally {
-      job.current = null
-      if (!signal.aborted) setProgress('')
-    }
-  }
-
-  async function generate() {
-    if (job.current) return
-    const controller = new AbortController()
-    job.current = controller
-    const { signal } = controller
-    const clips: NarrationSegment[] = []
-    const ensureCurrent = () => {
-      signal.throwIfAborted()
-      if (latest.current !== signature) throw Error('A timeline mudou. Confira os trechos e tente novamente.')
-    }
-    setError('')
-    setOpen(false)
-    setProgress('Gerando narraÃ§Ã£oâ€¦')
-    try {
-      for (const [index, scene] of timeline.entries()) {
-        const text = texts[scene.scene.id]?.trim()
-        if (!text) continue
-        ensureCurrent()
-        setProgress(`Gerando cena ${index + 1} de ${timeline.length}â€¦`)
-        const key = JSON.stringify([scene.scene.id, account, voice, text])
-        let source = cache.current.get(key)
-        if (!source) {
-          let audio = prepared.current.get(key)
-          if (!audio) {
-            const response = await fetch('/api/narration/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ account, voice, text }), signal })
-            if (!response.ok) throw Error((await response.json().catch(() => ({}))).error || 'Falha ao gerar a narraÃ§Ã£o.')
-            audio = await response.blob()
-          }
-          const file = new File([audio], `NarraÃ§Ã£o - Cena ${index + 1} - ${voice}.${eleven ? 'mp3' : 'wav'}`, { type: audio.type })
-          ensureCurrent()
-          const asset = await upload.mutateAsync({ project_id: projectId, sequenceId, narration: true, type: 'audio', file, signal })
-          const duration = asset.duration_seconds ?? asset.duration
-          if (!duration || !Number.isFinite(duration)) throw Error('NÃ£o foi possÃ­vel medir o Ã¡udio da cena.')
-          source = { duration, assetId: asset.id }
-          cache.current.set(key, source)
-        }
+    setTexts(previous => Object.fromEntries(timeline.map(t => {
+      const script = t.scene.narration_text?.trim() || ''
+      const captions = tracks.overlays.filter(o => o.auto_caption && o.start >= t.start && o.start < t.start + t.duration)
+        .sort((a, b) => a.start - b.start).map(o => o.text_content).join(' ')
+      return [t.scene.id, previous[t.scene.id] ?? (captions || (/^cena\s*\d+$/i.test(script) ? '' : script))]
+    })))
+    setError('')
+    setOpen(true)
+  }
+
+  const suggestions = useRef(new Map<string, string>())
+  const prepared = useRef(new Map<string, Blob>())
+
+  async function suggestFinale() {
+    if (job.current || !timeline.length) return
+    const controller = new AbortController()
+    job.current = controller
+    const { signal } = controller
+    const last = timeline[timeline.length - 1]
+    const end = last.start + last.duration
+    const sources = sequenceCaptionSources(
+      timeline.flatMap(t => t.videoAsset ? [{ assetId: t.videoAsset.id, start: t.start, duration: t.duration, offset: t.trim, rate: t.rate }] : []),
+      tracks.narrationTrack.filter(n => (n.volume ?? 1) > 0).map(n => ({ assetId: n.asset_id, start: n.start, duration: n.duration, offset: n.in_point || 0, rate: n.speed || 1 })),
+    )
+    const key = JSON.stringify([sources, last.scene.id, last.duration])
+    setError('')
+    try {
+      let text = suggestions.current.get(key)
+      if (!text) {
+        setProgress('Transcrevendo a novela…')
+        const cues = []
+        const transcripts = new Map<string, Awaited<ReturnType<typeof transcribeAsset>>>()
+        for (const source of sources) {
+          signal.throwIfAborted()
+          const transcript = transcripts.get(source.assetId) ?? await transcribeAsset(source.assetId)
+          transcripts.set(source.assetId, transcript)
+          cues.push(...captionCues(transcript.segments, source, end))
+        }
+        const transcript = cues.sort((a, b) => a.start - b.start).map(c => c.text).join(' ')
+        if (!transcript.trim()) throw Error('Nenhuma fala encontrada para sugerir o encerramento.')
+        setProgress('Escrevendo a situação final…')
+        const response = await fetch('/api/narration/finale', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ transcript, duration: last.duration }), signal })
+        const data = await response.json()
+        if (!response.ok) throw Error(data.error)
+        text = String(data.text)
+        suggestions.current.set(key, text)
+      }
+      if (latest.current !== signature) throw Error('A sequência mudou. Gere a sugestão novamente.')
+      setTexts(previous => ({ ...previous, [last.scene.id]: text! }))
+      const audioKey = JSON.stringify([last.scene.id, account, voice, text])
+      if (!prepared.current.has(audioKey) && !cache.current.has(audioKey)) {
+        setProgress('Preparando a voz…')
+        const response = await fetch('/api/narration/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ account, voice, text }), signal })
+        if (!response.ok) throw Error((await response.json()).error || 'Falha ao preparar a voz.')
+        prepared.current.set(audioKey, await response.blob())
+      }
+    } catch (cause) {
+      if (!signal.aborted) setError(cause instanceof Error ? cause.message : 'Falha ao sugerir a situação final.')
+    } finally {
+      job.current = null
+      if (!signal.aborted) setProgress('')
+    }
+  }
+
+  async function generate() {
+    if (job.current) return
+    const controller = new AbortController()
+    job.current = controller
+    const { signal } = controller
+    const clips: NarrationSegment[] = []
+    const ensureCurrent = () => {
+      signal.throwIfAborted()
+      if (latest.current !== signature) throw Error('A timeline mudou. Confira os trechos e tente novamente.')
+    }
+    setError('')
+    setOpen(false)
+    setProgress('Gerando narração…')
+    try {
+      for (const [index, scene] of timeline.entries()) {
+        const text = texts[scene.scene.id]?.trim()
+        if (!text) continue
+        ensureCurrent()
+        setProgress(`Gerando cena ${index + 1} de ${timeline.length}…`)
+        const key = JSON.stringify([scene.scene.id, account, voice, text])
+        let source = cache.current.get(key)
+        if (!source) {
+          let audio = prepared.current.get(key)
+          if (!audio) {
+            const response = await fetch('/api/narration/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ account, voice, text }), signal })
+            if (!response.ok) throw Error((await response.json().catch(() => ({}))).error || 'Falha ao gerar a narração.')
+            audio = await response.blob()
+          }
+          const file = new File([audio], `Narração - Cena ${index + 1} - ${voice}.${eleven ? 'mp3' : 'wav'}`, { type: audio.type })
+          ensureCurrent()
+          const asset = await upload.mutateAsync({ project_id: projectId, sequenceId, narration: true, type: 'audio', file, signal })
+          const duration = asset.duration_seconds ?? asset.duration
+          if (!duration || !Number.isFinite(duration)) throw Error('Não foi possível medir o áudio da cena.')
+          source = { duration, assetId: asset.id }
+          cache.current.set(key, source)
+        }
         const closing = index === timeline.length - 1 && source.duration > scene.duration
         const speed = closing ? 1 : Math.max(1, source.duration / scene.duration)
-        const start = closing ? Math.max(0, ...clips.map(c => c.start + c.duration), scene.start + scene.duration - source.duration) : scene.start
-        if (speed > 2) throw Error(`O texto da cena ${index + 1} ficou longo para o corte. Encurte a fala e tente novamente.`)
-        clips.push({ scene_id: scene.scene.id, scene_timing: { start: scene.start, duration: scene.duration }, asset_id: source.assetId, start, duration: closing ? source.duration : Math.min(source.duration, scene.duration), speed, volume: 1 })
-      }
-      ensureCurrent()
-      if (!clips.length) return
-      await tracks.saveGeneratedNarration(clips)
-      if (!signal.aborted) {
-        toast.success('NarraÃ§Ã£o adicionada Ã  sequÃªncia.')
-        setOpen(false)
-      }
-    } catch (cause) {
-      if (!signal.aborted) {
-        const message = cause instanceof Error ? cause.message : 'Falha ao gerar narraÃ§Ã£o.'
-        setError(message)
-        toast.error(message)
-      }
-    } finally {
-      job.current = null
-      if (!signal.aborted) setProgress('')
-    }
-  }
-
+        const start = closing ? Math.max(0, ...clips.map(c => c.start + c.duration), scene.start + scene.duration - source.duration) : scene.start
+        if (speed > 2) throw Error(`O texto da cena ${index + 1} ficou longo para o corte. Encurte a fala e tente novamente.`)
+        clips.push({ scene_id: scene.scene.id, scene_timing: { start: scene.start, duration: scene.duration }, asset_id: source.assetId, start, duration: closing ? source.duration : Math.min(source.duration, scene.duration), speed, volume: 1 })
+      }
+      ensureCurrent()
+      if (!clips.length) return
+      await tracks.saveGeneratedNarration(clips)
+      if (!signal.aborted) {
+        toast.success('Narração adicionada à sequência.')
+        setOpen(false)
+      }
+    } catch (cause) {
+      if (!signal.aborted) {
+        const message = cause instanceof Error ? cause.message : 'Falha ao gerar narração.'
+        setError(message)
+        toast.error(message)
+      }
+    } finally {
+      job.current = null
+      if (!signal.aborted) setProgress('')
+    }
+  }
+
   const [musicOpen,setMusicOpen]=useState(false)
   const [prompt,setPrompt]=useState('')
   const [seconds,setSeconds]=useState(30)
@@ -196,36 +196,36 @@ export function NarrationButton({ projectId, sequenceId, tracks, timeline }: Pro
         <label>Duração em segundos <input type="number" min={3} max={60} value={seconds} onChange={e=>setSeconds(Number(e.target.value))}/></label>
         <Button disabled={!!progress||!prompt.trim()||!Number.isInteger(seconds)||seconds<3||seconds>60} onClick={generateMusic}>{progress||'Gerar e adicionar música'}</Button>
       </DialogContent>
-    </Dialog>
-    <Button size="sm" variant="outline" disabled={!timeline.length || !!progress} onClick={show}>{progress || 'Gerar narraÃ§Ã£o'}</Button>
-    <Dialog open={open} onOpenChange={value => { if (!job.current) setOpen(value) }}>
-      <DialogContent className="max-h-[85dvh] overflow-y-auto">
-        <DialogHeader><DialogTitle>Gerar narraÃ§Ã£o</DialogTitle><DialogDescription>Escreva a fala de cada cena. Deixe o campo vazio para manter a cena sem narraÃ§Ã£o.</DialogDescription></DialogHeader>
-        <label className="grid gap-1 text-sm">Conta de narração
-          <select value={account} disabled={!!progress} onChange={e => {
-            setAccount(e.target.value)
-            setVoice(e.target.value.startsWith('elevenlabs') ? elevenVoices[0].id : narrationVoices[0])
-          }}>
-            {['google', 'elevenlabs', ...accounts].map(id => <option key={id} value={id}>{id.replace(/^google/, 'Gemini').replace(/^elevenlabs/, 'ElevenLabs').replace(':', ' · ')}</option>)}
-          </select>
-        </label>
-        <label className="grid gap-1 text-sm">Voz
-          <select className="rounded-md border bg-background p-2" value={voice} disabled={!!progress} onChange={e => setVoice(e.target.value)}>
-            {eleven ? elevenVoices.map(v => <option key={v.id} value={v.id}>{v.name}</option>) : narrationVoices.map(v => <option key={v}>{v}</option>)}
-          </select>
-        </label>
-        {timeline.map((scene, i) => <label key={scene.scene.id} className="grid gap-1 text-sm">
-          Cena {i + 1} Â· {scene.duration.toFixed(1)} s
-          <textarea className="rounded-md border bg-background p-2" rows={2} maxLength={600} disabled={!!progress} value={texts[scene.scene.id] || ''} onChange={e => setTexts({ ...texts, [scene.scene.id]: e.target.value })}/>
-        </label>)}
-        <Button type="button" variant="outline" disabled={!!progress} onClick={suggestFinale}>Sugerir NarraÃ§Ã£o de SituaÃ§Ã£o Final</Button>
-        {tracks.narrationTrack.length > 0 && <p className="text-sm text-muted-foreground">A nova narraÃ§Ã£o substituirÃ¡ a faixa de narraÃ§Ã£o desta sequÃªncia.</p>}
+    </Dialog>
+    <Button size="sm" variant="outline" disabled={!timeline.length || !!progress} onClick={show}>{progress || 'Gerar narração'}</Button>
+    <Dialog open={open} onOpenChange={value => { if (!job.current) setOpen(value) }}>
+      <DialogContent className="max-h-[85dvh] overflow-y-auto">
+        <DialogHeader><DialogTitle>Gerar narração</DialogTitle><DialogDescription>Escreva a fala de cada cena. Deixe o campo vazio para manter a cena sem narração.</DialogDescription></DialogHeader>
+        <label className="grid gap-1 text-sm">Conta de narração
+          <select value={account} disabled={!!progress} onChange={e => {
+            setAccount(e.target.value)
+            setVoice(e.target.value.startsWith('elevenlabs') ? elevenVoices[0].id : narrationVoices[0])
+          }}>
+            {['google', 'elevenlabs', ...accounts].map(id => <option key={id} value={id}>{id.replace(/^google/, 'Gemini').replace(/^elevenlabs/, 'ElevenLabs').replace(':', ' · ')}</option>)}
+          </select>
+        </label>
+        <label className="grid gap-1 text-sm">Voz
+          <select className="rounded-md border bg-background p-2" value={voice} disabled={!!progress} onChange={e => setVoice(e.target.value)}>
+            {eleven ? elevenVoices.map(v => <option key={v.id} value={v.id}>{v.name}</option>) : narrationVoices.map(v => <option key={v}>{v}</option>)}
+          </select>
+        </label>
+        {timeline.map((scene, i) => <label key={scene.scene.id} className="grid gap-1 text-sm">
+          Cena {i + 1} · {scene.duration.toFixed(1)} s
+          <textarea className="rounded-md border bg-background p-2" rows={2} maxLength={600} disabled={!!progress} value={texts[scene.scene.id] || ''} onChange={e => setTexts({ ...texts, [scene.scene.id]: e.target.value })}/>
+        </label>)}
+        <Button type="button" variant="outline" disabled={!!progress} onClick={suggestFinale}>Sugerir Narração de Situação Final</Button>
+        {tracks.narrationTrack.length > 0 && <p className="text-sm text-muted-foreground">A nova narração substituirá a faixa de narração desta sequência.</p>}
         {progress && open && <p role="status">Essa ação pode demorar alguns minutos. Aguarde.</p>}
-        {error && <p role="alert" className="text-sm text-destructive">{error} <a className="underline" href="/settings/api-keys" target="_blank" rel="noreferrer">Chaves de API</a></p>}
-        <DialogFooter><Button disabled={!!progress || !timeline.some(t => texts[t.scene.id]?.trim())} onClick={generate}>
-          {progress || (tracks.narrationTrack.length ? 'Gerar e substituir narraÃ§Ã£o' : 'Gerar e adicionar Ã  timeline')}
-        </Button></DialogFooter>
-      </DialogContent>
-    </Dialog>
-  </>
-}
+        {error && <p role="alert" className="text-sm text-destructive">{error} <a className="underline" href="/settings/api-keys" target="_blank" rel="noreferrer">Chaves de API</a></p>}
+        <DialogFooter><Button disabled={!!progress || !timeline.some(t => texts[t.scene.id]?.trim())} onClick={generate}>
+          {progress || (tracks.narrationTrack.length ? 'Gerar e substituir narração' : 'Gerar e adicionar à timeline')}
+        </Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
+  </>
+}
