@@ -652,6 +652,8 @@ export function Timeline({
   const [draggedScene, setDraggedScene] = useState<number | null>(null)
   const [dropHint, setDropHint] = useState<{ lane: Lane; time: number } | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
+  const [trackScale, setTrackScale] = useState<number | null>(1)
+  const [viewportHeight, setViewportHeight] = useState(400)
   const [pps, setPps] = useState<number | null>(null) // null = fit
   // Always open a project/sequence in fit mode. Manual zoom lasts for this visit.
   useEffect(() => { setPps(null) }, [projectId, activeSub])
@@ -816,12 +818,23 @@ export function Timeline({
   useLayoutEffect(() => {
     const el = scroller.current
     if (!el) return
-    const ro = new ResizeObserver(() => setViewport(el.clientWidth - GUTTER - 24))
+    const measure = () => { setViewport(el.clientWidth - GUTTER - 24); setViewportHeight(el.clientHeight) }
+    measure()
+    const ro = new ResizeObserver(measure)
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
 
-  const fitPps = total > 0 ? Math.max(0.001, Math.max(1, viewport * 0.65) / total) : 24
+  const fitPps = total > 0 ? Math.max(0.001, Math.max(1, viewport - 16) / total) : 24
+  const baseTrackHeight = 480 + (narrationLanes.length - 1) * 36
+  const fitTrackScale = Math.max(0.05, (viewportHeight - 30) / (baseTrackHeight - 28))
+  const laneScale = trackScale ?? Math.min(1, fitTrackScale)
+  const resizeTracks = (factor: number) => setTrackScale(Math.max(0.15, Math.min(3, laneScale * factor)))
+  const fitAllTracks = () => {
+    setPps(null)
+    setTrackScale(null)
+    if (scroller.current) { scroller.current.scrollTop = 0; scroller.current.scrollLeft = 0 }
+  }
   const scale = pps ?? fitPps
   const contentWidth = pps === null ? viewport + 24 : Math.max(viewport + 24, (total + 10) * scale + 40)
   const step = rulerStep(scale)
@@ -1574,6 +1587,12 @@ export function Timeline({
               <ZoomIn />
             </Button>
           </div>
+          <div className="mr-1 flex items-center rounded-md border border-border" role="group" aria-label="Altura das faixas">
+            <span className="px-2 text-[11px] text-muted-foreground">Altura</span>
+            <Button variant="ghost" size="icon" onClick={() => resizeTracks(1 / 1.25)} aria-label="Diminuir altura de todas as faixas" title="Diminuir altura das faixas">−</Button>
+            <Button variant="ghost" size="icon" onClick={() => resizeTracks(1.25)} aria-label="Aumentar altura de todas as faixas" title="Aumentar altura das faixas">+</Button>
+            <Button variant="ghost" size="sm" onClick={fitAllTracks} title="Encaixar todas as faixas e toda a duração no espaço disponível">Ajustar tudo</Button>
+          </div>
           <Button size="sm" variant={allScenes ? "secondary" : "ghost"} onClick={() => { if (timeline.length) selectAllScenes(timeline[0].scene.id) }} disabled={!timeline.length} title="Selecionar todas as cenas (Ctrl+A)">Selecionar todas</Button>
           {selection?.kind === 'scene' && <Button size="sm" variant="ghost" onClick={() => { const scene = scenes.find(s => s.id === selection.id); if (scene) onEditScene?.(scene) }} aria-label="Editar cena selecionada" title="Editar cena selecionada"><Pencil /> Editar cena</Button>}
           <CaptionButton key={`${projectId}:${subId}`} tracks={tracks} timeline={timeline} />
@@ -1611,11 +1630,11 @@ export function Timeline({
             ))}
           </div>
         ) : (
-          <div className="relative flex h-full min-h-[400px]" style={{ width: contentWidth + GUTTER, minHeight: 480 + (narrationLanes.length - 1) * 36 }}>
+          <div className="relative flex h-full" style={{ width: contentWidth + GUTTER, minHeight: 28 + (baseTrackHeight - 28) * laneScale, ['--lane-scale' as string]: laneScale }}>
             {/* Sticky lane labels */}
             <div className="sticky left-0 z-40 flex self-stretch shrink-0 flex-col border-r border-border/80 bg-gradient-to-br from-neutral-900 via-neutral-950 to-black text-[11px] text-muted-foreground shadow-lg" style={{ width: GUTTER }}>
               <div className="sticky top-0 z-50 h-7 shrink-0 border-b border-border/50 bg-gradient-to-b from-neutral-900 to-neutral-950" />
-              <div className="mt-1.5 flex h-7 shrink-0 items-center gap-1.5 pl-2.5 pr-1 transition-colors hover:bg-white/5">
+              <div className="mt-[calc(6px*var(--lane-scale))] flex h-[calc(28px*var(--lane-scale))] shrink-0 items-center gap-1.5 pl-2.5 pr-1 transition-colors hover:bg-white/5">
                 <SlidersVertical className="h-3.5 w-3.5 text-brand-cyan" aria-hidden /> 
                 <span className="font-medium">Ajuste</span>
                 <button
@@ -1628,7 +1647,7 @@ export function Timeline({
                   <Plus className="h-3 w-3" />
                 </button>
               </div>
-              <div className="mt-1.5 flex h-9 shrink-0 items-center gap-1.5 px-2.5 transition-colors hover:bg-white/5">
+              <div className="mt-[calc(6px*var(--lane-scale))] flex h-[calc(36px*var(--lane-scale))] shrink-0 items-center gap-1.5 px-2.5 transition-colors hover:bg-white/5">
                 <Type className="h-3.5 w-3.5 text-amber-400" aria-hidden /> 
                 <span className="font-medium">Texto</span>
                 <button
@@ -1641,27 +1660,27 @@ export function Timeline({
                   <Plus className="h-3 w-3" />
                 </button>
               </div>
-              <div className="mt-1.5 flex h-9 shrink-0 items-center gap-1.5 px-2.5 transition-colors hover:bg-white/5">
+              <div className="mt-[calc(6px*var(--lane-scale))] flex h-[calc(36px*var(--lane-scale))] shrink-0 items-center gap-1.5 px-2.5 transition-colors hover:bg-white/5">
                 <Layers className="h-3.5 w-3.5 text-violet-400" aria-hidden /> 
                 <span className="font-medium">Sobrepor</span>
               </div>
-              <div className="mt-1.5 flex h-9 shrink-0 items-center gap-1.5 px-2.5 transition-colors hover:bg-white/5">
+              <div className="mt-[calc(6px*var(--lane-scale))] flex h-[calc(36px*var(--lane-scale))] shrink-0 items-center gap-1.5 px-2.5 transition-colors hover:bg-white/5">
                 <Layers className="h-3.5 w-3.5 text-blue-400" aria-hidden /> 
                 <span className="font-medium">Overlays</span>
               </div>
-              <div className="my-2 flex min-h-[100px] flex-1 items-center gap-1.5 px-2.5 transition-colors hover:bg-white/5">
+              <div className="my-[calc(8px*var(--lane-scale))] flex min-h-[calc(100px*var(--lane-scale))] flex-1 items-center gap-1.5 px-2.5 transition-colors hover:bg-white/5">
                 <Clapperboard className="h-3.5 w-3.5 text-blue-500" aria-hidden /> 
                 <span className="font-semibold">Mídia</span>
               </div>
-              {narrationLanes.map(lane => <div key={lane} className="flex h-9 shrink-0 items-center gap-1.5 px-2.5 transition-colors hover:bg-white/5">
+              {narrationLanes.map(lane => <div key={lane} className="flex h-[calc(36px*var(--lane-scale))] shrink-0 items-center gap-1.5 px-2.5 transition-colors hover:bg-white/5">
                 <Mic className="h-3.5 w-3.5 text-violet-400" aria-hidden />
                 <span className="font-medium">{narrationLaneName(lane)}</span>
               </div>)}
-              <div className="mt-1.5 flex h-9 shrink-0 items-center gap-1.5 px-2.5 transition-colors hover:bg-white/5">
+              <div className="mt-[calc(6px*var(--lane-scale))] flex h-[calc(36px*var(--lane-scale))] shrink-0 items-center gap-1.5 px-2.5 transition-colors hover:bg-white/5">
                 <Music className="h-3.5 w-3.5 text-emerald-400" aria-hidden /> 
                 <span className="font-medium">Áudio</span>
               </div>
-              <div className="mb-1.5 mt-1.5 flex h-9 shrink-0 items-center gap-1.5 px-2.5 transition-colors hover:bg-white/5">
+              <div className="mb-[calc(6px*var(--lane-scale))] mt-[calc(6px*var(--lane-scale))] flex h-[calc(36px*var(--lane-scale))] shrink-0 items-center gap-1.5 px-2.5 transition-colors hover:bg-white/5">
                 <Sparkles className="h-3.5 w-3.5 text-pink-400" aria-hidden /> 
                 <span className="font-medium">SFX</span>
               </div>
@@ -1731,7 +1750,7 @@ export function Timeline({
                 </div>
 
                 {/* Adjustment lane (filters over everything below) */}
-                <div className="relative mt-1.5 h-7 shrink-0 rounded-lg bg-neutral-950/40 border border-white/5" onDoubleClick={(e) => {
+                <div className="relative mt-[calc(6px*var(--lane-scale))] h-[calc(28px*var(--lane-scale))] shrink-0 rounded-lg bg-neutral-950/40 border border-white/5" onDoubleClick={(e) => {
                   if (!(e.target as HTMLElement).closest('[data-clip]')) addAdjust()
                 }}>
                   {adjustments.length === 0 && (
@@ -1763,7 +1782,7 @@ export function Timeline({
 
                 {/* Text overlay lane (text bars from assembly) */}
                 <div
-                  className={cn(laneClass('overlay'), 'relative mt-1.5 h-9 shrink-0 overflow-hidden rounded-lg bg-neutral-950/40 border border-white/5')}
+                  className={cn(laneClass('overlay'), 'relative mt-[calc(6px*var(--lane-scale))] h-[calc(36px*var(--lane-scale))] shrink-0 overflow-hidden rounded-lg bg-neutral-950/40 border border-white/5')}
                   onDragOver={laneDragOver('overlay')}
                   onDragLeave={laneDragLeave}
                   onDrop={laneDrop('overlay')}
@@ -1799,7 +1818,7 @@ export function Timeline({
 
                 {/* Sobrepor lane (from assembly - imageOverlays) */}
                 <div
-                  className={cn(laneClass('overlay'), 'relative mt-1.5 h-9 shrink-0 overflow-hidden rounded-lg bg-neutral-950/40 border border-white/5')}
+                  className={cn(laneClass('overlay'), 'relative mt-[calc(6px*var(--lane-scale))] h-[calc(36px*var(--lane-scale))] shrink-0 overflow-hidden rounded-lg bg-neutral-950/40 border border-white/5')}
                   onDragOver={laneDragOver('overlay')}
                   onDragLeave={laneDragLeave}
                   onDrop={laneDrop('overlay')}
@@ -1836,7 +1855,7 @@ export function Timeline({
 
                 {/* Overlays lane (manual - user dragged) */}
                 <div
-                  className={cn(laneClass('overlay'), 'relative mt-1.5 h-9 shrink-0 overflow-hidden rounded-lg bg-neutral-950/40 border border-white/5')}
+                  className={cn(laneClass('overlay'), 'relative mt-[calc(6px*var(--lane-scale))] h-[calc(36px*var(--lane-scale))] shrink-0 overflow-hidden rounded-lg bg-neutral-950/40 border border-white/5')}
                   onDragOver={laneDragOver('overlay')}
                   onDragLeave={laneDragLeave}
                   onDrop={laneDrop('overlay')}
@@ -1878,7 +1897,7 @@ export function Timeline({
                 {/* Main (video) lane */}
                 <div
                   data-main-lane
-                  className={cn(laneClass('main'), 'relative my-2 flex-1 min-h-[100px] rounded-lg bg-gradient-to-b from-neutral-900/50 to-neutral-950/30 border border-white/10 shadow-inner')}
+                  className={cn(laneClass('main'), 'relative my-[calc(8px*var(--lane-scale))] flex-1 min-h-[calc(100px*var(--lane-scale))] rounded-lg bg-gradient-to-b from-neutral-900/50 to-neutral-950/30 border border-white/10 shadow-inner')}
                   onDragOver={laneDragOver('main')}
                   onDragLeave={laneDragLeave}
                   onDrop={laneDrop('main')}
@@ -1971,7 +1990,7 @@ export function Timeline({
                 {/* Narration lane (drop an audio to append it) */}
                 {narrationLanes.map(lane => <div key={lane}
                   aria-label={narrationLaneName(lane)}
-                  className={cn(laneClass('narration'), 'relative h-9 shrink-0 rounded-lg bg-neutral-950/40 border border-white/5')}
+                  className={cn(laneClass('narration'), 'relative h-[calc(36px*var(--lane-scale))] shrink-0 rounded-lg bg-neutral-950/40 border border-white/5')}
                   onDragOver={lane === 0 ? laneDragOver('narration') : undefined}
                   onDragLeave={laneDragLeave}
                   onDrop={lane === 0 ? laneDrop('narration') : undefined}
@@ -2009,7 +2028,7 @@ export function Timeline({
 
                 {/* Extra audio lane */}
                 <div
-                  className={cn(laneClass('audio'), 'relative mt-1.5 h-9 shrink-0 rounded-lg bg-neutral-950/40 border border-white/5')}
+                  className={cn(laneClass('audio'), 'relative mt-[calc(6px*var(--lane-scale))] h-[calc(36px*var(--lane-scale))] shrink-0 rounded-lg bg-neutral-950/40 border border-white/5')}
                   onDragOver={laneDragOver('audio')}
                   onDragLeave={laneDragLeave}
                   onDrop={laneDrop('audio')}
@@ -2046,7 +2065,7 @@ export function Timeline({
 
                 {/* SFX lane (sound effects) */}
                 <div
-                  className={cn(laneClass('sfx'), 'relative mb-1.5 mt-1.5 h-9 shrink-0 rounded-lg bg-neutral-950/40 border border-white/5')}
+                  className={cn(laneClass('sfx'), 'relative mb-[calc(6px*var(--lane-scale))] mt-[calc(6px*var(--lane-scale))] h-[calc(36px*var(--lane-scale))] shrink-0 rounded-lg bg-neutral-950/40 border border-white/5')}
                   onDragOver={laneDragOver('sfx')}
                   onDragLeave={laneDragLeave}
                   onDrop={laneDrop('sfx')}
