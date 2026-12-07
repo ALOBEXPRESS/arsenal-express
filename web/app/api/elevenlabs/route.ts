@@ -42,6 +42,7 @@ export async function POST(request: Request) {
          NOT_FOUND: 'O modelo Lyria não está disponível para esta conta ou região.',
          INVALID_ARGUMENT: 'O Google não aceitou os dados enviados para criar a música.',
        }
+       if (response.status === 429) return fail('O Google informou que a cota do Lyria está indisponível ou foi atingida. O Lyria exige faturamento ativo no projeto da chave. Confira o nível e os limites no Google AI Studio.', 429)
        return fail(messages[reason] || `O Google recusou a geração (HTTP ${response.status}${reason ? ', ' + reason : ''}).`, response.status)
      }
      const output=z.object({steps:z.array(z.object({type:z.string(),content:z.array(z.object({type:z.string(),data:z.string().optional()})).optional()}))}).parse(await response.json())
