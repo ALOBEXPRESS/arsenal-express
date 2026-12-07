@@ -15,7 +15,7 @@ const emptyValues = (): Record<Provider, string> => ({ openai: '', google: '' })
 const baseProviders = [
   { id: 'openai' as const, title: 'OpenAI · ChatGPT', description: 'Transcrição das falas e geração automática de legendas com Whisper.', url: 'https://platform.openai.com/api-keys' },
   { id: 'elevenlabs' as const, title: 'ElevenLabs', description: 'Vozes para narrar as cenas.', url: 'https://elevenlabs.io/app/settings/api-keys' },
-  { id: 'google' as const, title: 'Google · Gemini', description: 'Gera a voz das cenas na faixa de narração da sequência.', url: 'https://aistudio.google.com/api-keys' },
+  { id: 'google' as const, title: 'Google · Gemini e Lyria', description: 'Use sua chave da API Gemini para gerar narração e criar músicas com o Google Lyria.', url: 'https://aistudio.google.com/api-keys' },
 ]
 
 export default function ApiKeysPage() {
@@ -140,7 +140,7 @@ export default function ApiKeysPage() {
       setDraftAccount(id)
       setAccountName('')
     }}>
-      <select aria-label="Provedor da nova conta" value={accountProvider} onChange={e => setAccountProvider(e.target.value)}><option value="google">Gemini</option><option value="elevenlabs">ElevenLabs</option></select>
+      <select aria-label="Provedor da nova conta" value={accountProvider} onChange={e => setAccountProvider(e.target.value)}><option value="google">Google · Gemini e Lyria</option><option value="elevenlabs">ElevenLabs</option></select>
       <input required pattern="[A-Za-z0-9_\-]{1,40}" placeholder="Nome da conta" aria-label="Nome da conta" value={accountName} onChange={e => setAccountName(e.target.value)} />
       <Button type="submit" variant="outline">Adicionar conta</Button>
     </form>
