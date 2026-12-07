@@ -358,6 +358,26 @@ function InspectorSingle({ projectId, scenes, assets, narrationTrack, tracks, on
             </Group>
           )}
 
+          <Group title="Transições">
+            {item.index > 0 ? (
+              <div role="radiogroup" aria-label="Transição de entrada" className="grid grid-cols-2 gap-1.5">
+                <Chip selected={transition === 'cut'} onClick={() => editScene(scene.id, { transition_in: 'cut' })}>
+                  <Scissors className="h-3 w-3" aria-hidden /> Corte seco
+                </Chip>
+                {TRANSITIONS.map((t) => (
+                  <Chip
+                    key={t.id}
+                    selected={transition === t.id}
+                    title={t.hint}
+                    onClick={() => editScene(scene.id, { transition_in: t.id as TransitionId })}
+                  >
+                    {t.label}
+                  </Chip>
+                ))}
+              </div>
+            ) : <p className="text-xs text-muted-foreground">A transição de entrada se aplica a partir da segunda cena.</p>}
+          </Group>
+
           <Group title="Transformar">
             <PropSlider
               label="Escala (Zoom)"
@@ -443,25 +463,7 @@ function InspectorSingle({ projectId, scenes, assets, narrationTrack, tracks, on
             <AnimationParamsControls value={props.anim} disabled={animation === 'none'} onChange={(anim) => setMeta({ anim })} />
           </Group>
 
-          {item.index > 0 && (
-            <Group title="Transição de entrada">
-              <div role="radiogroup" aria-label="Transição de entrada" className="grid grid-cols-2 gap-1.5">
-                <Chip selected={transition === 'cut'} onClick={() => editScene(scene.id, { transition_in: 'cut' })}>
-                  <Scissors className="h-3 w-3" aria-hidden /> Corte seco
-                </Chip>
-                {TRANSITIONS.map((t) => (
-                  <Chip
-                    key={t.id}
-                    selected={transition === t.id}
-                    title={t.hint}
-                    onClick={() => editScene(scene.id, { transition_in: t.id as TransitionId })}
-                  >
-                    {t.label}
-                  </Chip>
-                ))}
-              </div>
-            </Group>
-          )}
+
 
           <Button variant="outline" className="w-full" onClick={() => onEditScene(scene)}>
             <Pencil /> Editor completo da cena

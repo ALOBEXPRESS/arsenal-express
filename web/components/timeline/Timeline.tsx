@@ -15,7 +15,6 @@ import {
   Plus,
   Wand2,
   Film,
-  SlidersHorizontal,
   Loader2,
   ZoomIn,
   ZoomOut,
@@ -34,7 +33,7 @@ import {
   Magnet,
 } from 'lucide-react'
 import { toast } from 'sonner'
-import { toSceneInput, useDeleteScene, useReorderScenes, useInsertScene, useSplitScene, useUndoSplitScene, type AutoAssembleMode, usePatchScene } from '@/lib/hooks/useScenes'
+import { toSceneInput, useDeleteScene, useReorderScenes, useInsertScene, useSplitScene, useUndoSplitScene, usePatchScene } from '@/lib/hooks/useScenes'
 import { newClipId, type Tracks } from '@/lib/hooks/useTracks'
 import { useSFXManifest } from '@/hooks/useSFXManifest'
 import { Button } from '@/components/ui/button'
@@ -67,7 +66,6 @@ interface TimelineProps {
   onAddScene?: () => void
   onEditScene?: (scene: Scene) => void
   onOpenAssembly?: () => void
-  onAssemble: (mode: AutoAssembleMode) => void
   busy: boolean
   status?: string
   subprojects: Subproject[]
@@ -621,7 +619,6 @@ export function Timeline({
   onAddScene,
   onEditScene,
   onOpenAssembly,
-  onAssemble,
   busy,
   status,
   subprojects,
@@ -1489,6 +1486,31 @@ export function Timeline({
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [handleSplitAtPlayhead, handleUndo, handleRedo, fps, onSeek, timeline, total, selection, scenes, onEditScene, selectAllScenes, projectId, pasteScene])
 
+  useEffect(() => {
+    function edit(event: Event) {
+      if (busy) return
+      switch ((event as CustomEvent<string>).detail) {
+        case 'Desfazer': void handleUndo(); break
+        case 'Refazer': void handleRedo(); break
+        case 'Cortar': void handleSplitAtPlayhead(); break
+        case 'Copiar': {
+          const scene = selection?.kind === 'scene' && scenes.find(item => item.id === selection.id)
+          if (scene) {
+            sceneClipboard.current = { projectId, scene: structuredClone(scene) }
+            toast.success('Cena copiada')
+          }
+          break
+        }
+        case 'Colar': if (sceneClipboard.current?.projectId === projectId) void pasteScene(); break
+        case 'Selecionar tudo': if (timeline.length) selectAllScenes(timeline[0].scene.id); break
+        case 'Remover':
+        case 'Excluir': removeSelected(); break
+      }
+    }
+    window.addEventListener('editor:edit', edit)
+    return () => window.removeEventListener('editor:edit', edit)
+  }, [busy, handleUndo, handleRedo, handleSplitAtPlayhead, selection, scenes, projectId, pasteScene, timeline, selectAllScenes, removeSelected])
+
   return (
     <div className="flex h-full flex-col bg-surface-1">
       {/* Toolbar */}
@@ -1570,7 +1592,7 @@ export function Timeline({
             </span>
           )}
         </div>
-        <div role="toolbar" aria-label="Ferramentas da timeline" className="flex flex-wrap items-center gap-1 [&_button]:h-7 [&_button]:px-2 [&_button]:text-[11px] [&_button_svg]:h-3.5 [&_button_svg]:w-3.5 [&_button[aria-label]]:min-w-7">
+        <div role="toolbar" aria-label="Ferramentas da timeline" className="flex max-w-full min-w-0 flex-nowrap items-center gap-1 overflow-x-auto whitespace-nowrap [&>*]:shrink-0 [&_button]:h-7 [&_button]:px-2 [&_button]:text-[11px] [&_button_svg]:h-3.5 [&_button_svg]:w-3.5 [&_button[aria-label]]:min-w-7">
           <div className="flex items-center rounded-md border border-border" role="group" aria-label="Histórico de cortes">
             <Button variant="ghost" size="icon" className="h-8 w-8" onClick={handleUndo} disabled={busy || splitScene.isPending || undoSplit.isPending || deleteScene.isPending || insertScene.isPending || cutHistoryIndex < 0} aria-label="Desfazer edição" title="Desfazer edição (Ctrl+Z)"><Undo2 /></Button>
             <Button variant="ghost" size="icon" className="h-8 w-8" onClick={handleRedo} disabled={busy || splitScene.isPending || undoSplit.isPending || deleteScene.isPending || insertScene.isPending || cutHistoryIndex >= cutHistory.length - 1} aria-label="Refazer edição" title="Refazer edição (Ctrl+Y ou Ctrl+Shift+Z)"><Redo2 /></Button>
@@ -1597,14 +1619,8 @@ export function Timeline({
           {selection?.kind === 'scene' && <Button size="sm" variant="ghost" onClick={() => { const scene = scenes.find(s => s.id === selection.id); if (scene) onEditScene?.(scene) }} aria-label="Editar cena selecionada" title="Editar cena selecionada"><Pencil /> Editar cena</Button>}
           <CaptionButton key={`${projectId}:${subId}`} tracks={tracks} timeline={timeline} />
           <NarrationButton key={`voice:${projectId}:${subId}`} projectId={projectId} sequenceId={subId} tracks={tracks} timeline={timeline} />
-          <Button size="sm" variant="ghost" onClick={onOpenAssembly} disabled={busy}>
-            <SlidersHorizontal /> Montagem
-          </Button>
-          <Button size="sm" variant="outline" onClick={() => onAssemble('scenes')} disabled={busy}>
-            <Film /> Juntar cenas
-          </Button>
-          <Button size="sm" onClick={() => onAssemble('scenes_with_audio')} disabled={busy}>
-            <Wand2 /> Juntar com áudio
+          <Button size="sm" onClick={onOpenAssembly} disabled={busy}>
+            <Wand2 /> Juntar
           </Button>
           <Button 
             size="sm" 
@@ -1906,11 +1922,11 @@ export function Timeline({
                     <div className="pointer-events-none absolute inset-y-0 left-0 z-10 flex items-center text-[13px] text-muted-foreground" style={{ width: Math.min(viewport, contentWidth - 24) }}>
                       {narrationTrack.length > 0 ? (
                         <span className="mx-auto px-4 text-center">
-                          Narração pronta — arraste os clipes dela pra cá ou clique em <span className="text-violet-400 font-semibold">Juntar com áudio</span>
+                          Narração pronta — arraste os clipes dela pra cá ou clique em <span className="text-violet-400 font-semibold">Juntar → Juntar com áudio</span>
                         </span>
                       ) : (
                         <span className="mx-auto rounded-lg border-2 border-dashed border-white/20 bg-black/20 backdrop-blur-sm px-6 py-4 text-center">
-                          Clique em <span className="text-violet-400 font-semibold">Juntar com áudio</span> ou arraste clipes da biblioteca pra cá
+                          Clique em <span className="text-violet-400 font-semibold">Juntar → Juntar com áudio</span> ou arraste clipes da biblioteca pra cá
                         </span>
                       )}
                     </div>

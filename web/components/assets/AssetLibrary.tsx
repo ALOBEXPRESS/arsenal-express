@@ -19,6 +19,9 @@ import { scenesOf } from '@/lib/subprojects'
 import type { Scene } from '@/types/project'
 
 interface AssetLibraryProps {
+  dynamicImport: boolean
+  showUpload: AssetType | null
+  setShowUpload: (type: AssetType | null) => void
   sequenceId?: string
   referencedAssetIds?: Set<string>
   projectId: string
@@ -34,7 +37,7 @@ const UPLOAD_COPY: Record<AssetType, { title: string; text: string }> = {
   asset: { title: 'Assets Extras', text: 'Biblioteca deste projeto, disponível em todas as sequências. Favorite uma imagem, GIF ou vídeo para usar nas barras de overlay.' },
 }
 
-export function AssetLibrary({ projectId, sequenceId, referencedAssetIds, onSelectAsset, onNarrationAsset, onArchive }: AssetLibraryProps) {
+export function AssetLibrary({ dynamicImport, showUpload, setShowUpload, projectId, sequenceId, referencedAssetIds, onSelectAsset, onNarrationAsset, onArchive }: AssetLibraryProps) {
   const [fileDrag,setFileDrag]=useState(false)
   const [importing,setImporting]=useState(false)
   const dropController=useRef<AbortController|null>(null)
@@ -57,7 +60,6 @@ export function AssetLibrary({ projectId, sequenceId, referencedAssetIds, onSele
   const [search, setSearch] = useState('')
   useEffect(() => setSearch(''), [projectId, sequenceId])
   const [activeTab, setActiveTab] = useState<AssetType | 'all'>('all')
-  const [showUpload, setShowUpload] = useState<AssetType | null>(null)
   const [previewId, setPreviewId] = useState<string | null>(null)
   const previewAsset = assets?.find((asset) => asset.id === previewId && (asset.type === 'video' || asset.type === 'audio'))
 
@@ -120,7 +122,7 @@ export function AssetLibrary({ projectId, sequenceId, referencedAssetIds, onSele
           <h2 className="font-display text-[15px] font-bold">Mídias</h2>
         </div>
 
-        <div className="grid grid-cols-4 gap-1.5">
+        {dynamicImport && <div className="grid grid-cols-4 gap-1.5">
           {uploads.map((u) => (
             <button
               key={u.type}
@@ -135,7 +137,7 @@ export function AssetLibrary({ projectId, sequenceId, referencedAssetIds, onSele
               {u.label}
             </button>
           ))}
-        </div>
+        </div>}
 
         <div className="flex items-center gap-4">
         <button type="button" disabled={(!projectAssets.length && !emptyScenes.length) || deletingProjectMedia || deleteAsset.isPending} className="flex items-center gap-1 text-xs text-muted-foreground hover:text-destructive disabled:opacity-50" onClick={async () => {

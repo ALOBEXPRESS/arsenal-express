@@ -3,9 +3,12 @@
 import { use, useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ArrowLeft, KeyRound, SlidersHorizontal, FolderDown, ChevronLeft, ChevronRight, ChevronDown, ChevronUp } from 'lucide-react'
+import { ArrowLeft, KeyRound, FolderDown, ChevronLeft, ChevronRight, ChevronDown, ChevronUp } from 'lucide-react'
 import { toast } from 'sonner'
-import { useProject, useSetOutputFormat } from '@/lib/hooks/useProjects'
+import { NewProjectModal } from "@/components/projects/NewProjectModal"
+import { createClient } from "@/lib/supabase/client"
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuCheckboxItem, DropdownMenuSub, DropdownMenuSubTrigger, DropdownMenuSubContent, DropdownMenuPortal } from "@/components/ui/dropdown-menu"
+import { useProjects, useProject, useSetOutputFormat } from '@/lib/hooks/useProjects'
 import {
   useScenes,
   useAutoAssemble,
@@ -54,6 +57,19 @@ const ORDER_LABEL: Record<SyncSettings['order']['by'], string> = {
 export default function ProjectPage({ params }: ProjectPageProps) {
   const { id } = use(params)
   const router = useRouter()
+  const { data: projects = [] } = useProjects()
+  const [newProject, setNewProject] = useState(false)
+  const [dynamicImport, setDynamicImport] = useState(true)
+  const [showUpload, setShowUpload] = useState<Asset['type'] | null>(null)
+  useEffect(() => { setDynamicImport(localStorage.getItem('editor.dynamicImport') !== 'off') }, [])
+  async function afterSave(action: () => void | Promise<void>) {
+    try {
+      await flushEditorSaves(id)
+      await action()
+    } catch {
+      toast.error('Não foi possível concluir a ação. Tente novamente.')
+    }
+  }
   const [openSequenceIds, setOpenSequenceIds] = useState<string[]>([])
   const [tabsProject, setTabsProject] = useState<string | null>(null)
   const [closingEditor, setClosingEditor] = useState(false)
@@ -394,6 +410,51 @@ export default function ProjectPage({ params }: ProjectPageProps) {
   return (
     // Full-viewport editor: covers the dashboard header so the timeline is never cut off
     <div className="fixed inset-0 z-40 flex flex-col bg-surface-0">
+      <nav aria-label="Comandos do editor" className="flex shrink-0 items-center gap-1 border-b border-border bg-surface-1 px-3 py-1 text-xs [&>button]:rounded [&>button]:px-2 [&>button]:py-1 [&>button:hover]:bg-surface-2">
+        <DropdownMenu>
+          <DropdownMenuTrigger>Arquivo</DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            <DropdownMenuItem onSelect={() => void afterSave(() => setNewProject(true))}>Novo</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => void afterSave(() => router.push('/dashboard'))}>Abrir Projeto</DropdownMenuItem>
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger>Abrir Projeto Recente</DropdownMenuSubTrigger>
+              <DropdownMenuPortal><DropdownMenuSubContent>
+                {projects.slice(0, 8).map(recent => <DropdownMenuItem key={recent.id} onSelect={() => void afterSave(() => router.push(`/project/${recent.id}/sequences`))}>{recent.title}</DropdownMenuItem>)}
+                {!projects.length && <DropdownMenuItem disabled>Nenhum projeto recente</DropdownMenuItem>}
+              </DropdownMenuSubContent></DropdownMenuPortal>
+            </DropdownMenuSub>
+            <DropdownMenuItem onSelect={() => void afterSave(() => router.push('/dashboard'))}>Fechar Projeto</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => void afterSave(() => router.push(`/project/${id}/sequences`))}>Fechar</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => void afterSave(() => { toast.success('Edição salva') })}>Salvar (Autosave)</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => void afterSave(async () => {
+              const { error } = await createClient().auth.signOut()
+              if (error) throw error
+              router.replace('/login')
+            })}>Sair</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <DropdownMenu>
+          <DropdownMenuTrigger>Importar</DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            {([['video', 'Clipe'], ['audio', 'Áudio'], ['image', 'Imagem'], ['asset', 'Assets']] as const).map(([type, label]) => (
+              <DropdownMenuItem key={type} onSelect={() => { setSidebarCollapsed(false); setSidebarTab('assets'); setShowUpload(type) }}>Importar {label}</DropdownMenuItem>
+            ))}
+            <DropdownMenuCheckboxItem checked={dynamicImport} onCheckedChange={enabled => {
+              setDynamicImport(enabled)
+              localStorage.setItem('editor.dynamicImport', enabled ? 'on' : 'off')
+            }}>Ativar importação dinâmica</DropdownMenuCheckboxItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <DropdownMenu>
+          <DropdownMenuTrigger>Editar</DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            {['Desfazer', 'Refazer', 'Cortar', 'Copiar', 'Colar', 'Colar atributos', 'Remover', 'Excluir', 'Selecionar tudo', 'Atalhos de teclado', 'Preferências', 'Limpar'].map(label => (
+              <DropdownMenuItem key={label} disabled={['Colar atributos', 'Atalhos de teclado', 'Preferências', 'Limpar'].includes(label)} onSelect={() => window.dispatchEvent(new CustomEvent('editor:edit', { detail: label }))}>{label}</DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </nav>
+      <NewProjectModal open={newProject} onOpenChange={setNewProject} />
       {/* Top bar */}
       <header className="flex items-center justify-between gap-4 border-b border-border bg-surface-1 px-3 py-2">
         <div className="flex min-w-0 items-center gap-3">
@@ -429,9 +490,6 @@ export default function ProjectPage({ params }: ProjectPageProps) {
               setSavingNavigation(false)
             }
           }}><KeyRound />{savingNavigation ? 'Salvando edição…' : 'Chaves de API'}</Button>
-          <Button variant="outline" size="sm" onClick={() => setShowAssembly(true)}>
-            <SlidersHorizontal /> Montagem
-          </Button>
           <ExportMenu
             projectTitle={project.title}
             timelines={exportTimelines}
@@ -496,7 +554,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
           {/* Tab content */}
           <div className="flex-1 overflow-y-auto">
             {sidebarTab === 'assets' ? (
-              <AssetLibrary onArchive={async (name, index) => {
+              <AssetLibrary dynamicImport={dynamicImport} showUpload={showUpload} setShowUpload={setShowUpload} onArchive={async (name, index) => {
                 const sequence = await tracks.prepareArchive(name, index)
                 setOpenSequenceIds(ids => ids.includes(sequence) ? ids : [...ids, sequence])
                 return sequence
@@ -635,7 +693,6 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                 setShowSceneEditor(true)
               }}
               onOpenAssembly={() => setShowAssembly(true)}
-              onAssemble={(mode) => runAssemble(mode)}
               busy={busy}
               status={status}
             />
