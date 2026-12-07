@@ -478,7 +478,7 @@ function LaneClip({ id, start, duration, pps, selected, maxDuration, boundaryEnd
         latest = { start, duration: nd }
       }
       setDraft(latest)
-      if (tone === 'audio') {
+      if (onSnap) {
         const edges = mode === 'trim' ? [latest.start + latest.duration] : [latest.start, latest.start + latest.duration]
         onSnap?.(snapTo.find(point => edges.some(edge => Math.abs(point - edge) < 0.000001)) ?? null)
       }
@@ -825,8 +825,8 @@ export function Timeline({
   const fitPps = total > 0 ? Math.max(0.001, Math.max(1, viewport - 16) / total) : 24
   const baseTrackHeight = 480 + (narrationLanes.length - 1) * 36
   const fitTrackScale = Math.max(0.05, (viewportHeight - 30) / (baseTrackHeight - 28))
-  const laneScale = trackScale ?? Math.min(1, fitTrackScale)
-  const resizeTracks = (factor: number) => setTrackScale(Math.max(0.15, Math.min(3, laneScale * factor)))
+  const laneScale = Math.max(0.75, trackScale ?? Math.min(1, fitTrackScale))
+  const resizeTracks = (factor: number) => setTrackScale(Math.max(0.75, Math.min(3, laneScale * factor)))
   const fitAllTracks = () => {
     setPps(null)
     setTrackScale(null)
@@ -1006,8 +1006,8 @@ export function Timeline({
   }
 
   const addAdjust = () => {
-    const at = Math.min(usePlayhead.getState().time, Math.max(0, total - 0.5))
-    const end = sceneEnd > at + 1 ? sceneEnd : at + 5
+    const at = 0
+    const end = timeline[0]?.duration && timeline[0].duration > 1 ? timeline[0].duration : 5
     const look = LOOKS[0]
     const clip: AdjustClip = {
       id: newClipId(),
