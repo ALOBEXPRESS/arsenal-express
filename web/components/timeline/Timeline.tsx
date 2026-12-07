@@ -101,30 +101,33 @@ function Playhead({
   pps,
   scroller,
   onGrab,
+  headOnly = false,
 }: {
   pps: number
   scroller: React.RefObject<HTMLDivElement | null>
   onGrab: (e: React.PointerEvent) => void
+  headOnly?: boolean
 }) {
   const time = usePlayhead((s) => s.time)
   const x = time * pps
   useEffect(() => {
     const el = scroller.current
-    if (!el) return
+    if (!el || headOnly) return
     const left = el.scrollLeft
     const right = left + el.clientWidth - GUTTER
     if (x < left || x > right - 40) el.scrollLeft = Math.max(0, x - 80)
-  }, [x, scroller])
+  }, [x, scroller, headOnly])
   return (
     <div className="absolute bottom-0 top-0 z-30 w-0 pointer-events-none" style={{ left: x }}>
       {/* Line with glow effect */}
-      <div 
+      {!headOnly && <div 
         onPointerDown={onGrab}
         className="pointer-events-auto cursor-ew-resize absolute -left-0.5 bottom-0 top-0 w-0.5 bg-gradient-to-b from-brand-cyan via-brand-cyan to-brand-cyan/60 shadow-[0_0_12px_rgba(34,211,238,0.6)]" 
         aria-hidden 
       />
-      {/* Draggable head */}
-      <span
+      }
+      {/* Draggable head stays inside the sticky ruler. */}
+      {headOnly && <span
         role="slider"
         aria-label="Agulha da timeline (arraste)"
         aria-valuenow={Math.round(time)}
@@ -133,7 +136,7 @@ function Playhead({
         className="absolute -left-2.5 -top-1 h-5 w-5 cursor-ew-resize touch-none rounded-md bg-gradient-to-br from-brand-cyan to-cyan-600 shadow-lg shadow-brand-cyan/40 pointer-events-auto transition-transform hover:scale-110 active:scale-95 flex items-center justify-center"
       >
         <div className="h-2 w-2 rounded-sm bg-white/90" />
-      </span>
+      </span>}
     </div>
   )
 }
@@ -1611,7 +1614,7 @@ export function Timeline({
           <div className="relative flex h-full min-h-[400px]" style={{ width: contentWidth + GUTTER, minHeight: 480 + (narrationLanes.length - 1) * 36 }}>
             {/* Sticky lane labels */}
             <div className="sticky left-0 z-40 flex self-stretch shrink-0 flex-col border-r border-border/80 bg-gradient-to-br from-neutral-900 via-neutral-950 to-black text-[11px] text-muted-foreground shadow-lg" style={{ width: GUTTER }}>
-              <div className="h-7 shrink-0 border-b border-border/50 bg-gradient-to-b from-neutral-900 to-neutral-950" />
+              <div className="sticky top-0 z-50 h-7 shrink-0 border-b border-border/50 bg-gradient-to-b from-neutral-900 to-neutral-950" />
               <div className="mt-1.5 flex h-7 shrink-0 items-center gap-1.5 pl-2.5 pr-1 transition-colors hover:bg-white/5">
                 <SlidersVertical className="h-3.5 w-3.5 text-brand-cyan" aria-hidden /> 
                 <span className="font-medium">Ajuste</span>
@@ -1694,7 +1697,7 @@ export function Timeline({
               >
                 {/* Ruler (click or drag to scrub) */}
                 <div
-                  className="ruler relative h-7 shrink-0 cursor-ew-resize touch-none border-b border-border/50 bg-gradient-to-b from-neutral-900 to-neutral-950"
+                  className="ruler sticky top-0 z-50 h-7 shrink-0 cursor-ew-resize touch-none border-b border-border/50 bg-gradient-to-b from-neutral-900 to-neutral-950"
                   style={{ ['--major' as string]: `${step * scale}px` } as React.CSSProperties}
                   aria-label="Régua de tempo — clique ou arraste para posicionar"
                 >
@@ -1724,6 +1727,7 @@ export function Timeline({
                       {formatTime(i * step)}
                     </span>
                   ))}
+                  <Playhead pps={scale} scroller={scroller} onGrab={startScrub} headOnly />
                 </div>
 
                 {/* Adjustment lane (filters over everything below) */}
