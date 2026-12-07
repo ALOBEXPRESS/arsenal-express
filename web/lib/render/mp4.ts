@@ -627,12 +627,12 @@ async function mixAndAddAudio(
   for (const narration of input.narration as any[]) {
     if (!narration.asset) throw new Error('Narração sem arquivo de áudio disponível.')
     const buffer = (await load(narration.asset, true))!
-    const source = audioCtx.createBufferSource(); source.buffer = buffer
+    // Match browser playback: change tempo without pitching the voice up or down.
+    const prepared = await pitchPreservedClip(audioCtx, buffer, narration.in_point || 0, narration.duration, narration.speed || 1)
+    const source = audioCtx.createBufferSource(); source.buffer = prepared.buffer
     const gain = audioCtx.createGain(); gain.gain.value = narration.volume ?? 1
-    source.playbackRate.value = narration.speed || 1
     source.connect(gain); gain.connect(audioCtx.destination)
-    const offset = narration.in_point || 0
-    source.start(narration.start, offset, Math.min(narration.duration * source.playbackRate.value, buffer.duration - offset))
+    source.start(narration.start, prepared.offset, prepared.duration)
   }
   // Load audio from scenes (áudio de narração ou voz)
   for (const scene of input.timeline) {
