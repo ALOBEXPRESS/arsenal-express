@@ -78,10 +78,13 @@ function Header({ icon, eyebrow, title, onDelete }: { icon: React.ReactNode; eye
 
 function Group({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="space-y-3">
-      <h3 className="eyebrow">{title}</h3>
-      {children}
-    </section>
+    <details open={title === 'Vídeo'} className="group rounded-xl border border-border bg-surface-1/50">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-3 py-3 transition-colors hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary [&::-webkit-details-marker]:hidden">
+        <h3 className="eyebrow">{title}</h3>
+        <span aria-hidden="true" className="text-muted-foreground transition-transform group-open:rotate-180">⌄</span>
+      </summary>
+      <div className="space-y-3 border-t border-border px-3 pb-4 pt-3">{children}</div>
+    </details>
   )
 }
 
@@ -205,7 +208,7 @@ function InspectorSingle({ projectId, scenes, assets, narrationTrack, tracks, on
           eyebrow={`Asset · ${affectedScenes.length} cena(s)`}
           title={asset.filename}
         />
-        <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-4 py-4">
+        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 py-4">
           <p className="text-[12px] text-muted-foreground">
             Ajustes aplicados a todas as {affectedScenes.length} cena(s) que usam este asset.
           </p>
@@ -320,7 +323,7 @@ function InspectorSingle({ projectId, scenes, assets, narrationTrack, tracks, on
             eyebrow={targetIds.length > 1 ? `${targetIds.length} cenas selecionadas` : `Cena ${String(item.index + 1).padStart(2, '0')} · ${formatClock(item.start)} → ${formatClock(item.start + item.duration)}`}
             title={media?.filename || scene.narration_text}
           />
-          <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-4 py-4">
+          <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 py-4">
           {isVideo && (
             <Group title="Vídeo">
               <SlowMotionControls speed={item.rate} onChange={speed => setMeta({ speed })} />
@@ -515,7 +518,7 @@ function InspectorSingle({ projectId, scenes, assets, narrationTrack, tracks, on
           title={o.kind === 'text' ? (o.auto_caption ? 'Legenda' : 'Barra de texto') : (a?.filename || 'Mídia removida')}
           onDelete={remove}
         />
-        <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-4 py-4">
+        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 py-4">
           {o.kind === 'text' ? (
             <>
               <Group title="Conteúdo">
@@ -838,7 +841,7 @@ function InspectorSingle({ projectId, scenes, assets, narrationTrack, tracks, on
             select(null)
           }}
         />
-        <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-4 py-4">
+        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 py-4">
           <Group title="Filtro">
             <div role="radiogroup" aria-label="Filtro da camada de ajuste" className="grid grid-cols-3 gap-1.5">
               {LOOKS.map((l) => {
@@ -991,7 +994,7 @@ function InspectorSingle({ projectId, scenes, assets, narrationTrack, tracks, on
             select(null)
           }}
         />
-        <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-4 py-4">
+        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 py-4">
           <Group title="Áudio">
             <PropSlider label="Fade in (s)" value={c.fade_in ?? 0} min={0} max={c.duration} step={0.1} format={v=>`${v.toFixed(1)} s`} onChange={fade_in=>set({fade_in})} />
             <PropSlider label="Fade out (s)" value={c.fade_out ?? 0} min={0} max={c.duration} step={0.1} format={v=>`${v.toFixed(1)} s`} onChange={fade_out=>set({fade_out})} />
