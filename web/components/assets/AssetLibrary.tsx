@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect, useRef } from 'react'
-import { AudioLines, Clapperboard, Image as ImageIcon, Upload, Package, X, Trash2 } from 'lucide-react'
+import { AudioLines, Clapperboard, Image as ImageIcon, Upload, Package, X, Trash2, Search } from 'lucide-react'
 import { useAssets, useUploadAsset, useDeleteAsset, useBatchRegenerateThumbnails } from '@/lib/hooks/useAssets'
 import { AssetCard } from './AssetCard'
 import { AssetUpload } from './AssetUpload'
@@ -54,6 +54,8 @@ export function AssetLibrary({ projectId, sequenceId, referencedAssetIds, onSele
   const [selectionMode, setSelectionMode] = useState(false)
   useEffect(() => { setSelected([]); setSelectionMode(false) }, [projectId, sequenceId])
   const toggle = (id: string) => setSelected(previous => previous.includes(id) ? previous.filter(x => x !== id) : [...previous, id])
+  const [search, setSearch] = useState('')
+  useEffect(() => setSearch(''), [projectId, sequenceId])
   const [activeTab, setActiveTab] = useState<AssetType | 'all'>('all')
   const [showUpload, setShowUpload] = useState<AssetType | null>(null)
   const [previewId, setPreviewId] = useState<string | null>(null)
@@ -62,7 +64,9 @@ export function AssetLibrary({ projectId, sequenceId, referencedAssetIds, onSele
   const visibleAssets = (assets || []).filter(a => assetInSequence(a, sequenceId, referencedAssetIds))
   const projectAssets = visibleAssets.filter(a => a.type !== 'asset' && !a.library_user_id && !a.is_favorite)
   const sorted = sortByModificationDate(visibleAssets)
-  const filtered = activeTab === 'all' ? sorted : sorted.filter((a) => a.type === activeTab)
+  const normalizeSearch = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[_-]+/g, ' ')
+  const searchTerms = normalizeSearch(search).trim().split(/\s+/).filter(Boolean)
+  const filtered = sorted.filter(asset => (activeTab === 'all' || asset.type === activeTab) && searchTerms.every(term => normalizeSearch(asset.filename).includes(term)))
   const count = (t: AssetType) => sorted.filter((a) => a.type === t).length
 
   const tabs: { id: AssetType | 'all'; label: string; n: number }[] = [
@@ -177,6 +181,11 @@ export function AssetLibrary({ projectId, sequenceId, referencedAssetIds, onSele
             finally { setSelected(previous => previous.filter(id => !removed.includes(id))); if (previewId && removed.includes(previewId)) setPreviewId(null) }
           }}>Excluir selecionadas ({selected.length})</button></>}
         </div>}
+        <div className="relative">
+          <Search aria-hidden className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+          <input type="search" value={search} onChange={event => setSearch(event.target.value)} aria-label="Buscar mídia pelo nome da cena" placeholder="Buscar pelo nome da cena…" className="h-9 w-full rounded-lg border border-border bg-surface-0 pl-9 pr-9 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary" />
+          {search && <button type="button" onClick={() => setSearch('')} aria-label="Limpar busca" className="absolute right-2 top-2 rounded p-0.5 text-muted-foreground hover:text-foreground"><X className="h-4 w-4" /></button>}
+        </div>
         <div className="flex gap-1 rounded-lg bg-surface-0 p-1" role="tablist" aria-label="Filtrar mídias">
           {tabs.map((t) => (
             <button
@@ -258,9 +267,9 @@ export function AssetLibrary({ projectId, sequenceId, referencedAssetIds, onSele
           </div>
         ) : filtered.length === 0 ? (
           <div className="rounded-lg border border-dashed border-border py-10 text-center text-[13px] text-muted-foreground">
-            Nada aqui ainda.
+            {search.trim() ? 'Nenhuma mídia encontrada para essa busca.' : 'Nada aqui ainda.'}
             <br />
-            Suba clipes e a narração acima.
+            {search.trim() ? 'Tente outro nome ou outra categoria.' : 'Suba clipes e a narração acima.'}
           </div>
         ) : (
           <div className="grid grid-cols-2 gap-2">
