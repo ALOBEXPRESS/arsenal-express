@@ -5,7 +5,7 @@ import { narrationVoices } from '@/lib/narrationVoices'
 import { createClient } from '@/lib/supabase/server'
 
 export const maxDuration = 60
-const input = z.object({ text: z.string().trim().min(1).max(600), voice: z.string().min(1).max(80), account: z.string().regex(/^(google|elevenlabs)(:[A-Za-z0-9_-]{1,40})?$/).default('google') })
+const input = z.object({ text: z.string().trim().min(1).max(600), voice: z.string().min(1).max(80), account: z.string().regex(/^(google|elevenlabs)(:[A-Za-z0-9_@.+-]{1,128})?$/).default('google') })
 const result = z.object({ steps: z.array(z.object({
   type: z.string(), content: z.array(z.object({ type: z.string(), data: z.string().optional() })).optional(),
 })) })

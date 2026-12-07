@@ -200,8 +200,8 @@ export function NarrationButton({ projectId, sequenceId, tracks, timeline }: Pro
   return <>
     <Button size="sm" variant="outline" disabled={!!progress} onClick={()=>{loadAccounts();setError('');setMusicOpen(true)}}>Adicionar música</Button>
     <Dialog open={musicOpen} onOpenChange={value=>{if(!job.current)setMusicOpen(value)}}>
-      <DialogContent><DialogHeader><DialogTitle>Adicionar música</DialogTitle><DialogDescription>Gere uma faixa instrumental com ElevenLabs ou Google Lyria.</DialogDescription></DialogHeader>
-        <label>Conta <select value={musicAccount} onChange={e=>setMusicAccount(e.target.value)}>{['elevenlabs','google',...accounts].map(id=><option key={id} value={id}>{id.replace(/^google/,'Google · Lyria').replace(/^elevenlabs/,'ElevenLabs').replace(':',' · ')}</option>)}</select></label>
+      <DialogContent><DialogHeader><DialogTitle>Adicionar música</DialogTitle><DialogDescription>Gere uma faixa instrumental com Daydream, ElevenLabs ou Google Lyria.</DialogDescription></DialogHeader>
+        <label>Conta <select value={musicAccount} onChange={e=>setMusicAccount(e.target.value)}>{['elevenlabs','google','daydream',...accounts].map(id=><option key={id} value={id}>{id.replace(/^daydream/,'Daydream').replace(/^google/,'Google · Lyria').replace(/^elevenlabs/,'ElevenLabs').replace(':',' · ')}</option>)}</select></label>
         <Button variant="outline" disabled={!!progress || !timeline.length} onClick={()=>suggestFinale('music')}>Sugerir música</Button>
         {error && <p role="alert">{error}</p>}
         <label>Descrição da música<textarea className="block w-full" maxLength={2000} value={prompt} onChange={e=>saveMusicPrompt(e.target.value)}/></label>
@@ -218,7 +218,7 @@ export function NarrationButton({ projectId, sequenceId, tracks, timeline }: Pro
             setAccount(e.target.value)
             setVoice(e.target.value.startsWith('elevenlabs') ? elevenVoices[0].id : narrationVoices[0])
           }}>
-            {['google', 'elevenlabs', ...accounts].map(id => <option key={id} value={id}>{id.replace(/^google/, 'Gemini').replace(/^elevenlabs/, 'ElevenLabs').replace(':', ' · ')}</option>)}
+            {['google', 'elevenlabs', ...accounts.filter(id => !id.startsWith('daydream:'))].map(id => <option key={id} value={id}>{id.replace(/^google/, 'Gemini').replace(/^elevenlabs/, 'ElevenLabs').replace(':', ' · ')}</option>)}
           </select>
         </label>
         <label className="grid gap-1 text-sm">Voz

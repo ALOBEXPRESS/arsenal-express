@@ -20,10 +20,51 @@ export async function POST(request: Request) {
  const parsed=z.discriminatedUnion('action',[
    z.object({action:z.literal('music'),prompt:z.string().trim().min(1).max(2000),seconds:z.number().int().min(3).max(60)}),
    z.object({action:z.literal('usage')})
- ]).and(z.object({account:z.string().regex(/^(elevenlabs|google)(:[A-Za-z0-9_-]{1,40})?$/)})).safeParse(await request.json().catch(()=>null))
+ ]).and(z.object({account:z.string().regex(/^(elevenlabs|google|daydream)(:[A-Za-z0-9_@.+-]{1,128})?$/)})).safeParse(await request.json().catch(()=>null))
  if(!parsed.success)return fail('Confira a conta e os parâmetros.',400)
  try {
    const data=parsed.data,key=await effectiveApiKey(user.id,data.account,user.isAdmin)
+   const daydreamMusic = data.account.split(':')[0]==='daydream' && data.action==='music'
+   if(!key && !daydreamMusic)return fail('Configure a chave da conta escolhida.',428)
+   if(data.account.split(':')[0]==='daydream'){
+     const api = 'https://gen.daydream.live/v1'
+     const options = {headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'}, signal:request.signal, cache:'no-store' as const}
+     if(data.action==='usage'){
+       const result = await fetch(api+'/usage',options)
+       if(!result.ok)return fail('Não foi possível consultar o saldo Daydream.',result.status)
+       const usage = z.object({used:z.number(),limit:z.number(),songs_left:z.number()}).parse(await result.json())
+       return NextResponse.json({used:usage.used,limit:usage.limit,remaining:usage.songs_left})
+     }
+     if(Array.from(data.prompt).length>400)return fail('O Daydream aceita descrições de até 400 caracteres.',400)
+     const {data:accounts,error} = await storageAdmin().from('user_api_credentials')
+       .select('provider').eq('user_id',user.id).or('provider.eq.daydream,provider.like.daydream:%').order('provider')
+     if(error)return fail('Não foi possível consultar as contas Daydream.',503)
+     const candidates = [...new Set([data.account,...accounts.map(row=>String(row.provider))])]
+     let created: Response | undefined
+     for(const candidate of candidates){
+       const credential = candidate===data.account ? key : await effectiveApiKey(user.id,candidate,user.isAdmin)
+       if(!credential)continue
+       options.headers.Authorization = 'Bearer '+credential
+       created = await fetch(api+'/songs',{...options,method:'POST',body:JSON.stringify({prompt:data.prompt,duration:data.seconds,variations:1})})
+       if(created.ok)break
+       if(created.status!==402)return fail('O Daydream recusou a geração (HTTP '+created.status+').',created.status)
+     }
+     if(!created)return fail('Configure uma conta Daydream em Chaves API.',428)
+     if(!created.ok)return fail('Todas as contas Daydream configuradas estão sem saldo para gerar música.',402)
+     let song = await created.json()
+     const id = encodeURIComponent(z.string().min(1).parse(song.id))
+     const deadline = Date.now()+145000
+     while(['queued','rendering'].includes(song.status) && Date.now()<deadline){
+       await new Promise(resolve=>setTimeout(resolve,2000))
+       const status = await fetch(api+'/songs/'+id,options)
+       if(!status.ok)return fail('Falha ao consultar a música. Verifique a biblioteca Daydream.',502)
+       song = await status.json()
+     }
+     if(song.status!=='done')return fail('Confira o estado da faixa na biblioteca Daydream antes de gerar novamente.',502)
+     const audio = await fetch(api+'/songs/'+id+'/1.mp3',options)
+     if(!audio.ok)return fail('Falha ao baixar a faixa da biblioteca Daydream.',502)
+     return new Response(audio.body,{headers:{'Content-Type':'audio/mpeg','Cache-Control':'no-store'}})
+   }
    if(!key)return fail('Configure a chave da conta escolhida.',428)
    if(data.account.split(':')[0]==='google'){
      if(data.action!=='music')return fail('Consulta disponível apenas para ElevenLabs.',400)
