@@ -1707,8 +1707,22 @@ export function Timeline({
                 ref={content}
                 className="relative flex h-full flex-col"
                 style={{ width: contentWidth - 24 }}
-                onClickCapture={(e) => { if (e.ctrlKey) { e.preventDefault(); e.stopPropagation() } }}
+                onClickCapture={(e) => { if (e.ctrlKey || (e.shiftKey && (e.target as HTMLElement).closest('[data-selection-kind="scene"]'))) { e.preventDefault(); e.stopPropagation() } }}
                 onPointerDownCapture={(e) => {
+                  const sceneElement = (e.target as HTMLElement).closest<HTMLElement>('[data-selection-kind="scene"]')
+                  if (e.shiftKey && e.button === 0 && sceneElement) {
+                    const end = timeline.findIndex(t => t.scene.id === sceneElement.dataset.selectionId)
+                    if (end < 0) return
+                    e.preventDefault()
+                    e.stopPropagation()
+                    const selectedIndex = selection?.kind === 'scene' ? timeline.findIndex(t => t.scene.id === selection.id) : -1
+                    const anchor = selectedIndex >= 0 ? selectedIndex : end
+                    const items = timeline.slice(Math.min(anchor, end), Math.max(anchor, end) + 1)
+                      .map(t => ({ kind: 'scene' as const, id: t.scene.id }))
+                    useSelection.setState({ selection: { kind: 'scene', id: timeline[anchor].scene.id }, selectedItems: items, allScenes: false })
+                    if (anchor === end) onSeek?.(timeline[end].start)
+                    return
+                  }
                   if (!e.ctrlKey || e.button !== 0) return
                   e.preventDefault(); e.stopPropagation()
                   const startX = e.clientX, startY = e.clientY
