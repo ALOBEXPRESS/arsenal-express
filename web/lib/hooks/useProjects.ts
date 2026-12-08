@@ -132,7 +132,7 @@ export function useUpdateProject() {
 }
 
 // Delete project
-export function useDeleteProject() {
+export function useDeleteProject(afterDelete?: (id: string) => Promise<void>) {
   const queryClient = useQueryClient()
 
   return useMutation({
@@ -149,8 +149,13 @@ export function useDeleteProject() {
 
       if (error) throw error
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['projects'] })
+    onSuccess: async (_, id) => {
+      try {
+        await afterDelete?.(id)
+      } finally {
+        queryClient.setQueryData<Project[]>(['projects'], rows => rows?.filter(row => row.id !== id))
+        void queryClient.invalidateQueries({ queryKey: ['projects'] })
+      }
     },
   })
 }

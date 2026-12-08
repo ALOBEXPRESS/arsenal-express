@@ -1,7 +1,8 @@
 'use client'
 
 import Link from 'next/link'
-import {useState} from 'react'
+import {gsap} from 'gsap'
+import {useState,useRef} from 'react'
 import {useQueryClient} from '@tanstack/react-query'
 import {createClient} from '@/lib/supabase/client'
 import {patchProjectConfig} from '@/lib/hooks/useScenes'
@@ -27,6 +28,8 @@ function rhythm(id: string, n = 9) {
 }
 
 export function ProjectCard({ project, onDelete }: ProjectCardProps) {
+  const artwork = useRef<HTMLDivElement>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
   const cache=useQueryClient()
   const [editing,setEditing]=useState(false)
   const [title,setTitle]=useState(project.title)
@@ -48,19 +51,33 @@ export function ProjectCard({ project, onDelete }: ProjectCardProps) {
   const save=async(event:React.FormEvent)=>{
     event.preventDefault();if(!title.trim()||saving||reading)return;setSaving(true)
     try{
+      const motion = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      const changedCover = cover !== (project.settings?.cover_image || null)
+      const previous = motion && changedCover ? artwork.current?.cloneNode(true) as HTMLElement : null
+      const changedTitle = title.trim() !== project.title
       const {error}=await createClient().from('projects').update({name:title.trim()}).eq('id',project.id);if(error)throw error
       await patchProjectConfig(project.id,{cover_image:cover})
       await Promise.all([cache.invalidateQueries({queryKey:['projects']}),cache.invalidateQueries({queryKey:['project',project.id]})])
-      setEditing(false);toast.success('Projeto atualizado')
+      setEditing(false)
+      if (previous && artwork.current) {
+        previous.classList.remove('relative')
+        previous.classList.add('absolute','inset-0','pointer-events-none')
+        previous.setAttribute('aria-hidden','true')
+        artwork.current.appendChild(previous)
+        gsap.to(previous,{opacity:0,duration:0.25,onComplete:()=>previous.remove()})
+      } else if (motion && changedTitle && heading.current) {
+        gsap.fromTo(heading.current,{color:'hsl(var(--primary))'},{color:getComputedStyle(heading.current).color,duration:0.5,clearProps:'color'})
+      }
+      toast.success('Projeto atualizado')
     }catch{toast.error('Não foi possível salvar o projeto. Tente novamente.')}finally{setSaving(false)}
   }
   const date = new Date(project.updated_at).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' })
   const { seconds: narrationTotal } = totalNarration(project.settings)
 
   return (
-    <div className="group relative overflow-hidden rounded-xl border border-border bg-surface-1 transition-colors duration-200 hover:border-primary/50">
+    <div data-project-id={project.id} className="group relative overflow-hidden rounded-xl border border-border bg-surface-1 transition-colors duration-200 hover:border-primary/50">
       <Link href={`/project/${project.id}/sequences`} className="block cursor-pointer">
-        <div className="grain relative aspect-[16/8] overflow-hidden bg-surface-0 p-4">
+        <div ref={artwork} className="grain relative aspect-[16/8] overflow-hidden bg-surface-0 p-4">
           {project.settings?.cover_image?<img src={project.settings.cover_image} alt={`Capa de ${project.title}`} className="absolute inset-0 h-full w-full object-cover"/>:<><div className="ruler absolute inset-x-4 top-3 h-3 [--major:48px]" aria-hidden />
           <div className="absolute inset-x-4 top-9 flex h-10 gap-[3px]" aria-hidden>
             {rhythm(project.id).map((w, i) => (
@@ -79,7 +96,7 @@ export function ProjectCard({ project, onDelete }: ProjectCardProps) {
 
         <div className="border-t border-border p-4">
           <div className="flex items-start justify-between gap-3">
-            <h3 className="line-clamp-2 font-display text-lg font-bold leading-tight transition-colors group-hover:text-primary">
+            <h3 ref={heading} className="line-clamp-2 font-display text-lg font-bold leading-tight transition-colors group-hover:text-primary">
               {project.title}
             </h3>
 

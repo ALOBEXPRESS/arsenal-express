@@ -7,6 +7,7 @@ import { useCreateProject } from '@/lib/hooks/useProjects'
 import type { OutputFormat } from '@/types/project'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
+import { markArrival } from '@/lib/editor/arrivalMotion'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Button } from '@/components/ui/button'
@@ -49,6 +50,7 @@ export function NewProjectModal({ open, onOpenChange }: NewProjectModalProps) {
       setTitle('')
       setDescription('')
       onOpenChange(false)
+      markArrival('sequence-form', project.id)
       router.push(`/project/${project.id}/sequences`)
     } catch {
       /* hook shows the error */
