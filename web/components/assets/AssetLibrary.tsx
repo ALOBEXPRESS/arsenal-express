@@ -20,6 +20,7 @@ import { scenesOf } from '@/lib/subprojects'
 import type { Scene } from '@/types/project'
 
 interface AssetLibraryProps {
+  onPreviewMedia?: (asset: Asset | null) => void
   dynamicImport: boolean
   showUpload: AssetType | null
   setShowUpload: (type: AssetType | null) => void
@@ -38,7 +39,7 @@ const UPLOAD_COPY: Record<AssetType, { title: string; text: string }> = {
   asset: { title: 'Assets Extras', text: 'Biblioteca deste projeto, disponível em todas as sequências. Favorite uma imagem, GIF ou vídeo para usar nas barras de overlay.' },
 }
 
-export function AssetLibrary({ dynamicImport, showUpload, setShowUpload, projectId, sequenceId, referencedAssetIds, onSelectAsset, onNarrationAsset, onArchive }: AssetLibraryProps) {
+export function AssetLibrary({ onPreviewMedia, dynamicImport, showUpload, setShowUpload, projectId, sequenceId, referencedAssetIds, onSelectAsset, onNarrationAsset, onArchive }: AssetLibraryProps) {
   const [fileDrag,setFileDrag]=useState(false)
   const [importing,setImporting]=useState(false)
   const dropController=useRef<AbortController|null>(null)
@@ -335,7 +336,7 @@ export function AssetLibrary({ dynamicImport, showUpload, setShowUpload, project
             {filtered.map((asset) => (
               <div key={asset.id} data-library-id={asset.id} className={cn('relative rounded-lg', selected.includes(asset.id) && 'ring-2 ring-brand-cyan')} onClickCapture={e => { if (selectionMode && !(e.target instanceof HTMLInputElement)) { e.preventDefault(); e.stopPropagation(); toggle(asset.id) } }}>
               {selectionMode && <input type="checkbox" aria-label={`Selecionar ${asset.filename}`} checked={selected.includes(asset.id)} onClick={e => e.stopPropagation()} onChange={() => toggle(asset.id)} className="absolute right-2 top-10 z-20 h-4 w-4 accent-primary" />}
-              <AssetCard asset={asset} onFavoriteStart={() => captureFavoriteLayout(asset)} onPreview={(a) => setPreviewId(a.id)} onDelete={(a) => { if (a.id === previewId) setPreviewId(null); deleteAsset.mutate(a) }} onSelect={(a) => { if (a.type === 'video') setPreviewId(a.id); onSelectAsset?.(a) }} />
+              <AssetCard asset={asset} onFavoriteStart={() => captureFavoriteLayout(asset)} onPreview={(a) => (onPreviewMedia ? onPreviewMedia(a) : setPreviewId(a.id))} onDelete={(a) => { if (a.id === previewId) setPreviewId(null); onPreviewMedia?.(null); deleteAsset.mutate(a) }} onSelect={(a) => { if (a.type === 'video') { if (onPreviewMedia) onPreviewMedia(a); else setPreviewId(a.id) }; onSelectAsset?.(a) }} />
               </div>
             ))}
           </div>

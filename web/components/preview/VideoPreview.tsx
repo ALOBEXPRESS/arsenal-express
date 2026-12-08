@@ -30,6 +30,7 @@ import { cn } from '@/lib/utils'
 import { useSFXManifest } from '@/hooks/useSFXManifest'
 
 interface VideoPreviewProps {
+  active?: boolean
   scenes: Scene[]
   assets: Asset[]
   narrationTrack?: NarrationSegment[]
@@ -109,6 +110,7 @@ function syncMedia(el: HTMLMediaElement, local: number, rate: number, playing: b
 }
 
 export function VideoPreview({
+  active = true,
   scenes,
   assets,
   narrationTrack = [],
@@ -574,10 +576,17 @@ export function VideoPreview({
     finally {setSavingFrame(false)}
   }
 
+  useEffect(() => {
+    if (!active) {
+      playingRef.current = false
+      setIsPlaying(false)
+    }
+  }, [active])
+
   // Space bar toggles playback (ignored while typing in inputs / using sliders)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (isConfirmOpen() || e.defaultPrevented || (e.target as HTMLElement)?.closest('[role="dialog"], [role="alertdialog"]')) return
+      if (!active || isConfirmOpen() || e.defaultPrevented || (e.target as HTMLElement)?.closest('[role="dialog"], [role="alertdialog"]')) return
       const el = e.target as HTMLElement
       const tag = el?.tagName
       if (e.code !== 'Space' || tag === 'BUTTON' || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el?.getAttribute?.('role') === 'slider') return
@@ -587,7 +596,7 @@ export function VideoPreview({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [togglePlay])
+  }, [togglePlay, active])
 
   // ---- Overlay drag on the monitor -------------------------------------------
   const dragRef = useRef<{ id: string; px: number; py: number; x: number; y: number; moved: boolean } | null>(null)

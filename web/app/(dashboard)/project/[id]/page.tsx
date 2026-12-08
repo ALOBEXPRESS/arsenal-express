@@ -126,6 +126,8 @@ export default function ProjectPage({ params }: ProjectPageProps) {
   const [showExport, setShowExport] = useState(false)
   const [showAssembly, setShowAssembly] = useState(false)
   const [sidebarTab, setSidebarTab] = useState<'assets' | 'sfx'>('assets')
+  const [previewMedia, setPreviewMedia] = useState<Asset | null>(null)
+  const [monitorTab, setMonitorTab] = useState<'sequence' | 'media'>('sequence')
   const [monitorRight,setMonitorRight] = useState(false)
   useEffect(()=>{setMonitorRight(localStorage.getItem('editor.monitorSide')==='right')},[])
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
@@ -454,7 +456,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
           {/* Tab content */}
           <div className="flex-1 overflow-y-auto">
             {sidebarTab === 'assets' ? (
-              <AssetLibrary dynamicImport={dynamicImport} showUpload={showUpload} setShowUpload={setShowUpload} onArchive={async (name, index) => {
+              <AssetLibrary onPreviewMedia={asset => { setPreviewMedia(asset); setMonitorTab(asset ? 'media' : 'sequence') }} dynamicImport={dynamicImport} showUpload={showUpload} setShowUpload={setShowUpload} onArchive={async (name, index) => {
                 const sequence = await tracks.prepareArchive(name, index)
                 setOpenSequenceIds(ids => ids.includes(sequence) ? ids : [...ids, sequence])
                 return sequence
@@ -467,8 +469,14 @@ export default function ProjectPage({ params }: ProjectPageProps) {
   )
   const monitor = (
 <div style={portrait ? {flex:'0 0 clamp(18rem, 29%, 34rem)'} : undefined} className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center bg-surface-0 p-2">
-              <div className="h-full w-full">
+              <div className="flex h-full w-full min-h-0 flex-col">
+                <div role="tablist" aria-label="Visor" className="flex shrink-0 gap-1 border-b border-border">
+                  <button role="tab" aria-selected={monitorTab === 'sequence'} onClick={() => setMonitorTab('sequence')} className={cn('px-3 py-2 text-xs',monitorTab === 'sequence' && 'border-b-2 border-primary text-foreground')}>Sequência</button>
+                  {previewMedia && <div className="flex min-w-0 items-center"><button role="tab" aria-selected={monitorTab === 'media'} onClick={() => setMonitorTab('media')} title={previewMedia.filename} className={cn('max-w-40 truncate px-3 py-2 text-xs',monitorTab === 'media' && 'border-b-2 border-primary text-foreground')}>{previewMedia.filename}</button><button type="button" aria-label="Fechar prévia de mídia" className="px-2" onClick={() => {setPreviewMedia(null); setMonitorTab('sequence')}}>×</button></div>}
+                </div>
+                <div className={cn('min-h-0 flex-1',monitorTab !== 'sequence' && 'hidden')}>
                 <VideoPreview
+                  active={monitorTab === 'sequence'}
                   key={subId}
                   scenes={subScenes}
                   assets={assets || []}
@@ -487,6 +495,10 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                   onOverlayChange={tracks.updateOverlay}
                   overlayBarHeight={syncSettings.overlay_bars.height_override}
                 />
+                </div>
+                {monitorTab === 'media' && previewMedia && <div className="flex min-h-0 flex-1 items-center justify-center bg-black">
+                  {previewMedia.type === 'audio' ? <audio key={previewMedia.id} src={previewMedia.url || undefined} controls autoPlay className="w-full" /> : <video key={previewMedia.id} src={previewMedia.url || undefined} controls autoPlay playsInline className="h-full w-full object-contain" />}
+                </div>}
               </div>
             </div>
   )

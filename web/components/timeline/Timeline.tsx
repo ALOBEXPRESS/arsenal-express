@@ -1845,7 +1845,8 @@ export function Timeline({
         </div>
       </div>
 
-      <div role="group" aria-label="Ferramentas da timeline" className="flex shrink-0 items-center gap-1 overflow-x-auto border-y border-border bg-surface-1 px-3 py-1">
+      <div className="flex min-h-0 flex-1">
+      <div role="toolbar" aria-label="Ferramentas da timeline" aria-orientation="vertical" className="flex w-10 shrink-0 flex-col items-center gap-1 overflow-y-auto border-r border-border bg-surface-1 py-1">
         {editTools.map(([id,label,icon])=>{
           const Icon=ToolIcons[icon]
           return <button type="button" key={id} title={label} aria-label={label} aria-pressed={tool===id} onClick={()=>setTool(id)}
@@ -2425,7 +2426,8 @@ export function Timeline({
           </div>
         )}
       </div>
-      <div className="flex h-7 shrink-0 items-center border-t border-border bg-surface-1 pr-3">
+      </div>
+      <div className="flex h-7 shrink-0 items-center border-t border-border bg-surface-1 pr-3 pl-10">
         <span className="shrink-0 pl-3 text-[10px] text-muted-foreground" style={{width:GUTTER}}>Navegação</span>
         <div className="relative h-4 flex-1 touch-none rounded bg-surface-0"
           onPointerDown={event=>{
