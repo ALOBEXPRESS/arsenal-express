@@ -4,7 +4,7 @@ import {SCENE_FILTERS} from '@/lib/sceneFilters'
 
 // Right-hand properties panel (CapCut-style): edits the clip selected on the timeline.
 // Every change shows up in the preview immediately and is exported to CapCut.
-import { useMemo, useRef, useLayoutEffect, useState } from 'react'
+import { createContext, useContext, useMemo, useRef, useLayoutEffect, useState } from 'react'
 import { gsap } from 'gsap'
 import { buildScenePropertyEdits } from '@/lib/editor/sceneEdits'
 import {
@@ -77,8 +77,11 @@ function Header({ icon, eyebrow, title, onDelete }: { icon: React.ReactNode; eye
   )
 }
 
+const GroupContext = createContext<{active: string | null; setActive: (title: string | null) => void}>({active: 'Vídeo', setActive: () => {}})
+
 function Group({ title, children }: { title: string; children: React.ReactNode }) {
-  const [open, setOpen] = useState(title === 'Vídeo')
+  const {active, setActive} = useContext(GroupContext)
+  const open = active === title
   const panel = useRef<HTMLDivElement>(null)
   const previous = useRef(open)
   useLayoutEffect(() => {
@@ -95,7 +98,7 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
   }, [open])
   return (
     <section className="rounded-xl border border-border bg-surface-1/50">
-      <h3><button type="button" aria-expanded={open} onClick={()=>setOpen(value=>!value)} className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-3 text-left hover:bg-white/5 focus-visible:ring-2 focus-visible:ring-primary">
+      <h3><button type="button" aria-expanded={open} onClick={()=>setActive(open ? null : title)} className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-3 text-left hover:bg-white/5 focus-visible:ring-2 focus-visible:ring-primary">
         <span className="eyebrow">{title}</span>
         <span aria-hidden="true" className={open ? 'rotate-180 transition-transform motion-reduce:transition-none' : 'transition-transform motion-reduce:transition-none'}>⌄</span>
       </button></h3>
@@ -126,8 +129,9 @@ function Chip({ selected, onClick, children, title }: { selected: boolean; onCli
 
 export function Inspector(props: InspectorProps) {
   const items = useSelection(s => s.selectedItems)
-  if (items.length <= 1) return <InspectorSingle {...props} />
-  return <div className="h-full overflow-y-auto"><div className="p-3 text-sm font-semibold">{items.length} itens selecionados</div>{items.map(item => <div key={`${item.kind}:${item.id}`} className="h-[400px] border-t border-border"><InspectorSingle {...props} overrideSelection={item} /></div>)}</div>
+  const [active, setActive] = useState<string | null>('Vídeo')
+  if (items.length <= 1) return <GroupContext.Provider value={{active, setActive}}><InspectorSingle {...props} /></GroupContext.Provider>
+  return <GroupContext.Provider value={{active, setActive}}><div className="h-full overflow-y-auto"><div className="p-3 text-sm font-semibold">{items.length} itens selecionados</div>{items.map(item => <div key={`${item.kind}:${item.id}`} className="h-[400px] border-t border-border"><InspectorSingle {...props} overrideSelection={item} /></div>)}</div></GroupContext.Provider>
 }
 
 function InspectorSingle({ projectId, scenes, assets, narrationTrack, tracks, onEditScene, overrideSelection }: InspectorProps & { overrideSelection?: NonNullable<import('@/lib/stores/selection').Selection> }) {

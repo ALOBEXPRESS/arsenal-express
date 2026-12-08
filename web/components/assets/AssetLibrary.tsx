@@ -319,7 +319,7 @@ export function AssetLibrary({ dynamicImport, showUpload, setShowUpload, project
 
       <div ref={libraryGrid} className="min-h-0 flex-1 overflow-y-auto p-3">
         {isLoading ? (
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(120px,1fr))] gap-2">
             {[...Array(6)].map((_, i) => (
               <div key={i} className="aspect-[4/3] animate-pulse rounded-lg bg-surface-2" />
             ))}
@@ -331,7 +331,7 @@ export function AssetLibrary({ dynamicImport, showUpload, setShowUpload, project
             {search.trim() ? 'Tente outro nome ou outra categoria.' : 'Suba clipes e a narração acima.'}
           </div>
         ) : (
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(120px,1fr))] gap-2">
             {filtered.map((asset) => (
               <div key={asset.id} data-library-id={asset.id} className={cn('relative rounded-lg', selected.includes(asset.id) && 'ring-2 ring-brand-cyan')} onClickCapture={e => { if (selectionMode && !(e.target instanceof HTMLInputElement)) { e.preventDefault(); e.stopPropagation(); toggle(asset.id) } }}>
               {selectionMode && <input type="checkbox" aria-label={`Selecionar ${asset.filename}`} checked={selected.includes(asset.id)} onClick={e => e.stopPropagation()} onChange={() => toggle(asset.id)} className="absolute right-2 top-10 z-20 h-4 w-4 accent-primary" />}

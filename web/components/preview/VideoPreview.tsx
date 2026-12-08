@@ -1100,7 +1100,7 @@ export function VideoPreview({
         </button>
       </div>
 
-      <div className={`mt-2 grid grid-cols-1 items-center gap-2 rounded-lg border border-border bg-surface-1 px-2 py-1.5 ${format === '9:16' ? '' : 'lg:grid-cols-[1fr_auto_1fr]'}`} role="group" aria-label="Monitor de Programa">
+      <div className={`mt-2 grid grid-cols-1 items-center gap-2 rounded-lg border border-border bg-surface-1 px-2 py-1.5 ${format === '9:16' ? 'grid-cols-2' : 'lg:grid-cols-[1fr_auto_1fr]'}`} role="group" aria-label="Monitor de Programa">
         <div className="flex items-center gap-1 text-xs">
           <select aria-label="Zoom do monitor" title="Zoom do monitor" className="rounded bg-surface-2 p-1" value={zoomLevel} onChange={e=>setZoomLevel(Number(e.target.value))}>
             {[0,.25,.5,1,1.5,2].map(z=><option key={z} value={z}>{z ? z*100+'%' : 'Ajustar'}</option>)}
@@ -1109,7 +1109,7 @@ export function VideoPreview({
             <option value="original">Completa</option><option value="half">1/2</option><option value="quarter">1/4</option><option value="360">360p</option><option value="720">720p</option>
           </select>
         </div>
-        <div className="flex flex-wrap items-center justify-center gap-0.5">
+        <div className={cn("flex flex-wrap items-center justify-center gap-0.5", format === '9:16' && "col-span-2 row-start-2")}>
           {([
             ['Marcar entrada',LogIn,()=>mark(true)],['Marcar saída',LogOut,()=>mark(false)],
             ['Ir para entrada',Brackets,()=>seek(start)],['Voltar um quadro',StepBack,()=>step(-1)],
