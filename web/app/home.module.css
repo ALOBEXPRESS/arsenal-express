@@ -148,3 +148,6 @@
 @keyframes payment-scroll {to {transform:translateX(-50%);}}
 @media (min-width:768px) {.securitySection {grid-template-columns:1.2fr 1fr;}.securityBadges {justify-content:flex-end;}}
 @media (prefers-reduced-motion:reduce) {.paymentTrack {animation:none;width:100%;}.paymentGroup {flex-wrap:wrap;justify-content:center;width:100%;padding:0;}.paymentGroup[aria-hidden="true"] {display:none;}.paymentWindow {mask-image:none;}}
+.plans { position: relative; }
+.planOutline { position: absolute; top: 0; left: 0; opacity: 0; pointer-events: none; border: 2px solid var(--cyan); border-radius: 1rem; z-index: 1; }
+.disclosureBody { overflow: hidden; }

@@ -1,3 +1,4 @@
+import { ProductCards, PlanCards, Disclosure } from './HomeInteractions'
 import { createClient } from '@/lib/supabase/server'
 import Link from 'next/link'
 import { ArrowRight, CalendarClock, Check, Clapperboard } from 'lucide-react'
@@ -37,14 +38,14 @@ export default async function Home() {
       <HomeHero />
       <section id="recursos" className={styles.section}>
         <p className={styles.kicker}>Disponível hoje</p><h2 className={styles.resourcesHeadline}><span>Edite em sequência.</span><strong>Publique no seu horário.</strong></h2>
-        <div className={styles.now}>
+        <ProductCards>
           <article><Clapperboard aria-hidden /><div><h3>Sync Express</h3><p>Organize clipes e narração na timeline. Ajuste a duração das cenas e exporte o vídeo ou o projeto para o CapCut.</p><Link href="/dashboard">Abrir editor ↗</Link></div></article>
           <article><CalendarClock aria-hidden /><div><h3>TikTok Scheduler</h3><p>Conecte sua conta, prepare os vídeos em lote e escolha a data de cada publicação. O agendador já está disponível e segue em evolução.</p><Link href="/tiktok">Abrir agendador ↗</Link></div></article>
-        </div>
+        </ProductCards>
       </section>
       <section id="planos" className={styles.section}>
         <p className={styles.kicker}>Assinatura mensal</p><h2>Escolha seu plano.</h2>
-        <div className={styles.plans}>{PLAN_IDS.map(id => {
+        <PlanCards>{PLAN_IDS.map(id => {
           const plan = PLANS[id]
           return <article key={id} className={`${styles.plan} ${id === 'pro' ? styles.pro : ''}`}>
             <h3>Plano {plan.name}</h3><p>{plan.benefit}</p>
@@ -55,17 +56,17 @@ export default async function Home() {
             <p className={styles.futureLine}>Previsto · Prompts Express para TikTok Shop</p>
             <Link className={id === 'pro' ? styles.primary : styles.secondary} href={`/request-access?plano=${id}`}>Solicitar acesso ao {plan.name} <ArrowRight size={17} aria-hidden /></Link>
           </article>
-        })}</div>
+        })}</PlanCards>
         <p className={styles.terms}>Solicitação gratuita e análise manual, sem prazo fixo informado. Consulte a resposta pelo código do pedido. Após a aprovação, cadastre seu e-mail e confirme a conta. Para combinar o pagamento ou o cancelamento, fale com o suporte em <a className="text-primary underline" href="mailto:empresaalob@gmail.com">empresaalob@gmail.com</a>.</p>
       </section>
       <section className={styles.section} id="duvidas"><p className={styles.kicker}>Antes de começar</p><h2>Perguntas frequentes</h2>
-        <div className={styles.skillList}>{questions.map(([q,a]) => <details key={q}><summary><strong>{q}</strong><span aria-hidden>＋</span></summary><p>{a}</p></details>)}</div>
+        <div className={styles.skillList}>{questions.map(([q,a]) => <Disclosure key={q} heading={<strong>{q}</strong>}><p>{a}</p></Disclosure>)}</div>
       </section>
-      <section className={styles.section}><details className={styles.upcoming}><summary><span className={styles.kicker}>Em preparação</span><h2>O que vem por aí</h2><span aria-hidden>＋</span></summary>
+      <section className={styles.section}><Disclosure upcoming heading={<><span className={styles.kicker}>Em preparação</span><h2>O que vem por aí</h2></>}>
         <div className={styles.futureGrid}><div><h3>Prompts Express</h3><p>Prompts para influenciadores criarem vídeos de produto para o TikTok Shop.</p>
           <dl>{upcoming.map(([name, benefit]) => <div key={name}><dt>{name}</dt><dd>{benefit}</dd></div>)}</dl></div>
           <img src="/demonstracao/criadora.webp" width="357" height="563" loading="lazy" alt="" /></div>
-      </details></section>
+      </Disclosure></section>
       <section className={`${styles.section} ${styles.paymentSection}`} aria-labelledby="pagamentos-titulo">
         <p className={styles.kicker}>Sua assinatura</p><h2 id="pagamentos-titulo">Formas de pagamento</h2>
         <p className={styles.trustCopy}>Combine a forma de pagamento da sua assinatura com o suporte.</p>
