@@ -89,7 +89,13 @@ export function NarrationButton({ onGenerated, projectId, sequenceId, tracks, ti
         suggestions.current.set(key, text)
       }
       if (latest.current !== signature) throw Error('A sequência mudou. Gere a sugestão novamente.')
-      if (purpose === 'music') { saveMusicPrompt(text); return }
+      if (purpose === 'music') {
+        const clean = text.replace(/^\s*\*\*[^\n]*\*\*\s*/u, '').trim()
+        const characters = Array.from(clean)
+        const shortened = characters.length > 400 ? characters.slice(0, 400).join('').replace(/\s+\S*$/u, '').trim() : clean
+        saveMusicPrompt(shortened)
+        return
+      }
       setTexts(previous => ({ ...previous, [last.scene.id]: text! }))
       const audioKey = JSON.stringify([last.scene.id, account, voice, text])
       if (!prepared.current.has(audioKey) && !cache.current.has(audioKey)) {
@@ -183,6 +189,7 @@ export function NarrationButton({ onGenerated, projectId, sequenceId, tracks, ti
   const [musicAccount,setMusicAccount]=useState('elevenlabs')
   const musicProviders = { elevenlabs: 'ElevenLabs', google: 'Google · Lyria', daydream: 'Daydream', musicapi: 'MusicAPI' }
   const provider = musicAccount.split(':')[0]
+  const musicTooLong = provider === 'daydream' && Array.from(prompt.trim()).length > 400
   const providerAccounts = accounts.filter(id => id.startsWith(provider + ':'))
   const fieldStyle = 'mt-1.5 w-full min-w-0 rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-primary'
   async function generateMusic(){
@@ -233,7 +240,8 @@ export function NarrationButton({ onGenerated, projectId, sequenceId, tracks, ti
           <label className="text-sm">Duração em segundos
             <input className={fieldStyle+' block max-w-24 font-mono'} type="number" min={3} max={60} value={seconds || ''} onChange={e=>setSeconds(Number(e.target.value))}/>
           </label>
-          <Button disabled={!!progress||!prompt.trim()||!Number.isInteger(seconds)||seconds<3||seconds>60} onClick={generateMusic}>{progress||'Gerar e adicionar música'}</Button>
+          {provider === 'daydream' && <p className={musicTooLong ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}>{Array.from(prompt.trim()).length}/400 caracteres{musicTooLong ? ' · Encurte a descrição para gerar com Daydream.' : ''}</p>}
+          <Button disabled={!!progress||musicTooLong||!prompt.trim()||!Number.isInteger(seconds)||seconds<3||seconds>60} onClick={generateMusic}>{progress||'Gerar e adicionar música'}</Button>
         </div>
       </DialogContent>
     </Dialog>

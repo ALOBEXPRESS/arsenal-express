@@ -1,4 +1,5 @@
 'use client'
+import { useQueryClient } from '@tanstack/react-query'
 
 import { markArrival } from '@/lib/editor/arrivalMotion'
 import { use, useState, useEffect, useMemo, useCallback, useRef } from 'react'
@@ -12,6 +13,7 @@ import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuIte
 import { useProjects, useProject, useSetOutputFormat } from '@/lib/hooks/useProjects'
 import {
   useScenes,
+  patchProjectConfig,
   useAutoAssemble,
   useSaveSyncSettings,
   useApplyEffects,
@@ -129,7 +131,11 @@ export default function ProjectPage({ params }: ProjectPageProps) {
   const [previewMedia, setPreviewMedia] = useState<Asset | null>(null)
   const [monitorTab, setMonitorTab] = useState<'sequence' | 'media'>('sequence')
   const [monitorRight,setMonitorRight] = useState(false)
-  useEffect(()=>{setMonitorRight(localStorage.getItem('editor.monitorSide')==='right')},[])
+  const queryClient = useQueryClient()
+  const [savingMonitorSide, setSavingMonitorSide] = useState(false)
+  useEffect(() => {
+    if (project) setMonitorRight(project.settings?.monitor_side === 'right')
+  }, [id, project?.id, project?.settings?.monitor_side])
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [timelineHeight, setTimelineHeight] = useState(230)
   const [inspectorHeight, setInspectorHeight] = useState(400) // Initial height in pixels
@@ -585,9 +591,13 @@ export default function ProjectPage({ params }: ProjectPageProps) {
               setSavingNavigation(false)
             }
           }}><KeyRound />{savingNavigation ? 'Salvando edição…' : 'Chaves de API'}</Button>
-          {portrait && <button type="button" className="rounded-md border border-border px-3 py-2 text-xs hover:bg-surface-2" onClick={()=>{
-            setMonitorRight(!monitorRight)
-            localStorage.setItem('editor.monitorSide',monitorRight?'left':'right')
+          {portrait && <button type="button" className="rounded-md border border-border px-3 py-2 text-xs hover:bg-surface-2" disabled={savingMonitorSide} onClick={async()=>{
+            const next = !monitorRight
+            setMonitorRight(next)
+            setSavingMonitorSide(true)
+            try { await patchProjectConfig(id, {monitor_side: next ? 'right' : 'left'}); await queryClient.invalidateQueries({queryKey: ['project', id]}) }
+            catch { setMonitorRight(!next); toast.error('Não foi possível salvar a posição do monitor.') }
+            finally { setSavingMonitorSide(false) }
           }}>{monitorRight?'Mover monitor para a esquerda':'Mover monitor para a direita'}</button>}
           <ExportMenu
             projectTitle={project.title}

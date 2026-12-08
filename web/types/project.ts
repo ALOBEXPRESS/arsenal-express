@@ -22,6 +22,7 @@ export interface Project {
 }
 
 export interface ProjectSettings {
+  monitor_side?: 'left' | 'right'
   cover_image?: string | null
   sequence_creation_required?: boolean
   archived_into?: string
