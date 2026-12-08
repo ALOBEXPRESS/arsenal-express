@@ -5,9 +5,9 @@ export async function createSpeechDetector() {
   const vad = await NonRealTimeVAD.new({
     modelURL: '/vad/silero_vad_legacy.onnx',
     ortConfig: (ort) => { ort.env.wasm.wasmPaths = '/vad/'; ort.env.wasm.numThreads = 1 },
-    positiveSpeechThreshold: 0.4,
+    positiveSpeechThreshold: 0.35,
     negativeSpeechThreshold: 0.25,
-    minSpeechMs: 192,
+    minSpeechMs: 96,
     preSpeechPadMs: 0,
     redemptionMs: 400,
   })
@@ -33,7 +33,7 @@ export async function createSpeechDetector() {
 
 /** Reuse one model for a sequence; run() resets its state between files. */
 export async function createSpeechIntervalDetector(precise = false) {
-  const vad = await NonRealTimeVAD.new({ modelURL: '/vad/silero_vad_legacy.onnx', ortConfig: ort => { ort.env.wasm.wasmPaths = '/vad/'; ort.env.wasm.numThreads = 1 }, positiveSpeechThreshold: 0.4, negativeSpeechThreshold: 0.25, minSpeechMs: 192, preSpeechPadMs: precise ? 0 : 200, redemptionMs: precise ? 120 : 400 })
+  const vad = await NonRealTimeVAD.new({ modelURL: '/vad/silero_vad_legacy.onnx', ortConfig: ort => { ort.env.wasm.wasmPaths = '/vad/'; ort.env.wasm.numThreads = 1 }, positiveSpeechThreshold: 0.35, negativeSpeechThreshold: 0.25, minSpeechMs: 96, preSpeechPadMs: precise ? 0 : 200, redemptionMs: precise ? 120 : 400 })
   return async (buffer: AudioBuffer): Promise<{start:number;end:number}[]> => {
     const samples = new Float32Array(buffer.length)
     for (let channel = 0; channel < buffer.numberOfChannels; channel++) {

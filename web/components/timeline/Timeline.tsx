@@ -321,6 +321,16 @@ function ClipBlock({ loadingMedia, item, snapTo = [], pps, active, selected, dra
           />
           <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent" />
         </>
+      ) : item.videoAsset?.url ? (
+        <video
+          key={item.videoAsset.url}
+          src={item.videoAsset.url.split('#')[0] + '#t=' + Math.max(0.001, item.trim)}
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+          preload="metadata"
+          muted
+          playsInline
+          aria-hidden="true"
+        />
       ) : (
         <div className="absolute inset-0 bg-gradient-to-br from-violet-900/30 via-blue-900/20 to-purple-900/30">
           <div className="absolute inset-0 flex items-center justify-center opacity-40">

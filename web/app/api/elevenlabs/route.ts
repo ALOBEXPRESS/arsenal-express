@@ -60,12 +60,12 @@ export async function POST(request: Request) {
        if(!response.ok || result?.type==='failed' || result?.type==='api_error')return fail('A geração MusicAPI falhou. Consulte a conta antes de tentar novamente.',502)
        const clip=Array.isArray(result?.data)?result.data[0]:null
        if(clip?.state==='failed')return fail('A geração MusicAPI falhou.',502)
-       if(!clip?.audio_url)continue
+       if(!clip?.audio_url || clip.state === 'running')continue
        const audioUrl=new URL(clip.audio_url)
-       if(audioUrl.protocol!=='https:' || audioUrl.hostname!=='storage.googleapis.com')return fail('O endereço do áudio MusicAPI não é reconhecido.',502)
+       if(audioUrl.protocol!=='https:' || audioUrl.username || audioUrl.password || !['storage.googleapis.com', 'files.musicapi.ai'].includes(audioUrl.host))return fail('O endereço do áudio MusicAPI não é reconhecido.',502)
        const audio=await fetch(audioUrl,{signal:request.signal,redirect:'error'})
        if(!audio.ok)return fail('Não foi possível baixar a música gerada.',502)
-       return new Response(audio.body,{headers:{'Content-Type':'audio/mp4','Cache-Control':'no-store'}})
+       return new Response(audio.body,{headers:{'Content-Type':audio.headers.get('content-type')?.startsWith('audio/') ? audio.headers.get('content-type')! : (audioUrl.pathname.endsWith('.mp3') ? 'audio/mpeg' : 'audio/mp4'),'Cache-Control':'no-store'}})
      }
      return fail('A geração continua em andamento. Consulte a conta MusicAPI antes de tentar novamente.',504)
    }
@@ -85,6 +85,7 @@ export async function POST(request: Request) {
      if(error)return fail('Não foi possível consultar as contas Daydream.',503)
      const candidates = [...new Set([data.account,...accounts.map(row=>String(row.provider))])]
      let created: Response | undefined
+     let verifiedEmpty = true
      for(const candidate of candidates){
        const credential = candidate===data.account ? key : await effectiveApiKey(user.id,candidate,user.isAdmin)
        if(!credential)continue
@@ -92,9 +93,14 @@ export async function POST(request: Request) {
        created = await fetch(api+'/songs',{...options,method:'POST',body:JSON.stringify({prompt,duration:data.seconds,variations:1})})
        if(created.ok)break
        if(created.status!==402)return fail('O Daydream recusou a geração (HTTP '+created.status+').',created.status)
+       const usageResponse = await fetch(api+'/usage',options).catch(() => null)
+       const usage = usageResponse?.ok ? await usageResponse.json().catch(()=>null) : null
+       if (usage?.songs_left !== 0) verifiedEmpty = false
      }
      if(!created)return fail('Configure uma conta Daydream em Chaves API.',428)
-     if(!created.ok)return fail('Todas as contas Daydream configuradas estão sem saldo para gerar música.',402)
+     if(!created.ok)return fail(verifiedEmpty
+       ? 'O Daydream confirmou zero gerações restantes nas contas consultadas.'
+       : 'O Daydream recusou a geração por faturamento (HTTP 402). Não foi possível confirmar saldo esgotado em todas as contas.',402)
      let song = await created.json()
      const id = encodeURIComponent(z.string().min(1).parse(song.id))
      const deadline = Date.now()+145000

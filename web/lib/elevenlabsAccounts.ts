@@ -15,7 +15,10 @@ export async function elevenLabsRequest(userId: string, selected: string, isAdmi
     const response = await fetch(url, { ...init, headers })
     if (response.ok) return response
     const details = await response.clone().json().catch(() => null)
-    if ((details?.detail?.code ?? details?.detail?.status) !== 'quota_exceeded') return response
+    const code = details?.detail?.code ?? details?.detail?.status
+    const unavailableMusicPlan = selected === 'elevenlabs' && url.endsWith('/music') &&
+      (code === 'paid_plan_required' || code === 'feature_not_available')
+    if (code !== 'quota_exceeded' && !unavailableMusicPlan) return response
     lastResponse = response
   }
   return lastResponse

@@ -66,21 +66,24 @@ export function NarrationButton({ onGenerated, projectId, sequenceId, tracks, ti
       timeline.flatMap(t => t.videoAsset ? [{ assetId: t.videoAsset.id, start: t.start, duration: t.duration, offset: t.trim, rate: t.rate }] : []),
       tracks.narrationTrack.filter(n => (n.volume ?? 1) > 0).map(n => ({ assetId: n.asset_id, start: n.start, duration: n.duration, offset: n.in_point || 0, rate: n.speed || 1 })),
     )
-    const key = JSON.stringify([purpose, sources, last.scene.id, purpose === 'music' ? seconds : last.duration])
+    const captionText = tracks.overlays.filter(o => o.auto_caption && o.start < end && o.text_content?.trim())
+      .sort((a,b) => a.start - b.start)
+      .map(o => o.text_content!.trim()).join(' ')
+    const key = JSON.stringify([purpose, captionText, sources, last.scene.id, purpose === 'music' ? seconds : last.duration])
     setError('')
     try {
       let text = suggestions.current.get(key)
       if (!text) {
-        setProgress('Transcrevendo a novela…')
+        setProgress(captionText ? 'Usando legendas da sequência…' : 'Consultando transcrições das mídias…')
         const cues = []
         const transcripts = new Map<string, Awaited<ReturnType<typeof transcribeAsset>>>()
-        for (const source of sources) {
+        for (const source of captionText ? [] : sources) {
           signal.throwIfAborted()
           const transcript = transcripts.get(source.assetId) ?? await transcribeAsset(source.assetId)
           transcripts.set(source.assetId, transcript)
           cues.push(...captionCues(transcript.segments, source, end))
         }
-        const transcript = cues.sort((a, b) => a.start - b.start).map(c => c.text).join(' ')
+        const transcript = captionText || cues.sort((a, b) => a.start - b.start).map(c => c.text).join(' ')
         if (!transcript.trim()) throw Error('Nenhuma fala encontrada para sugerir o encerramento.')
         setProgress(purpose === 'music' ? 'Sugerindo trilha…' : 'Escrevendo a situação final…')
         const response = await fetch('/api/narration/finale', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ purpose, transcript, duration: purpose === 'music' ? seconds : last.duration }), signal })
