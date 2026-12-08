@@ -15,7 +15,7 @@ export async function elevenLabsRequest(userId: string, selected: string, isAdmi
     const response = await fetch(url, { ...init, headers })
     if (response.ok) return response
     const details = await response.clone().json().catch(() => null)
-    if (details?.detail?.status !== 'quota_exceeded') return response
+    if ((details?.detail?.code ?? details?.detail?.status) !== 'quota_exceeded') return response
     lastResponse = response
   }
   return lastResponse

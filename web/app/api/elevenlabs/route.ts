@@ -146,7 +146,21 @@ export async function POST(request: Request) {
      ? await elevenLabsRequest(user.id,data.account,user.isAdmin,url,options)
      : key ? await fetch(url,{...options,headers:{...options.headers,'xi-api-key':key}}) : undefined
    if(!response)return fail('Configure uma conta ElevenLabs em Chaves API.',428)
-   if(!response.ok)return fail('Confira o saldo e as permissões da chave ElevenLabs.',response.status)
+   if (!response.ok) {
+     const body = await response.json().catch(() => null)
+     const reason = body?.detail?.code ?? body?.detail?.status
+     const messages: Record<string,string> = {
+       feature_not_available: 'O plano desta conta não inclui este recurso da API ElevenLabs.',
+       paid_plan_required: 'O ElevenLabs exige um plano pago para este recurso.',
+       missing_permissions: 'A chave ElevenLabs não tem permissão para esta operação.',
+       invalid_api_key: 'O ElevenLabs não reconheceu a chave desta conta.',
+       quota_exceeded: 'O ElevenLabs informou que a cota disponível não cobre este pedido.',
+       rate_limit_exceeded: 'O limite de pedidos do ElevenLabs foi atingido. Tente novamente em instantes.',
+       concurrent_limit_exceeded: 'Aguarde a geração em andamento no ElevenLabs antes de tentar novamente.',
+     }
+     const code = typeof reason === 'string' && /^[a-z0-9_]{1,80}$/.test(reason) ? reason : ''
+     return fail(messages[code] || `O ElevenLabs recusou o pedido (HTTP ${response.status}${code ? ', '+code : ''}).`, response.status)
+   }
    if(music)return new Response(response.body,{headers:{'Content-Type':'audio/mpeg','Cache-Control':'no-store'}})
    const subscription=await response.json()
    return NextResponse.json({used:subscription.character_count,limit:subscription.character_limit})

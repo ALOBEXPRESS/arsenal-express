@@ -80,7 +80,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
   const [savingNavigation, setSavingNavigation] = useState(false)
   const { data: project, isLoading, error } = useProject(id)
   const { data: scenes, isLoading: scenesLoading } = useScenes(id)
-  const { data: assets } = useAssets(id)
+  const { data: assets, isLoading: loadingAssets } = useAssets(id)
   const [activeSub, setActiveSubState] = useState<string>(MAIN_SUB)
   useEffect(() => {
     const saved = new URLSearchParams(window.location.search).get('sequence') || localStorage.getItem(`syncexpress.sub.${id}`)
@@ -482,6 +482,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                 </div>
                 <div className={cn('min-h-0 flex-1',monitorTab !== 'sequence' && 'hidden')}>
                 <VideoPreview
+                  loadingMedia={loadingAssets || scenesLoading}
                   active={monitorTab === 'sequence'}
                   key={subId}
                   scenes={subScenes}
@@ -699,6 +700,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
           }}><span className="h-1 w-12 rounded bg-muted-foreground/40 group-hover:bg-primary" /></div>
           <div className="flex-shrink-0 border-t border-border" style={{ height: timelineHeight }}>
             <Timeline
+              loadingMedia={loadingAssets}
               assemblyEntry={assemblyEntry}
               consumeAssembly={() => setAssemblyEntry(null)}
               projectId={id}

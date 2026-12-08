@@ -30,6 +30,7 @@ import { cn } from '@/lib/utils'
 import { useSFXManifest } from '@/hooks/useSFXManifest'
 
 interface VideoPreviewProps {
+  loadingMedia?: boolean
   active?: boolean
   scenes: Scene[]
   assets: Asset[]
@@ -110,6 +111,7 @@ function syncMedia(el: HTMLMediaElement, local: number, rate: number, playing: b
 }
 
 export function VideoPreview({
+  loadingMedia = false,
   active = true,
   scenes,
   assets,
@@ -159,6 +161,7 @@ export function VideoPreview({
 
   const sceneEnd = totalDuration(timeline)
   const [isPlaying, setIsPlaying] = useState(false)
+  const [framePending, setFramePending] = useState(false)
   const [isBuffering, setIsBuffering] = useState(false)
   const bufferingRef = useRef(false)
   const [bufferedRanges, setBufferedRanges] = useState<{ start: number; end: number }[]>([])
@@ -419,6 +422,9 @@ export function VideoPreview({
       const sourceTime = activeItem ? activeItem.trim + (currentTime - activeItem.start) * activeItem.rate : 0
       const sourceEnd = activeItem ? Math.min(activeItem.videoAsset?.duration || Infinity, Number(activeItem.scene.metadata?.trim_end) || Infinity) : Infinity
       const needsVideo = !!activeItem?.videoAsset && currentTime < sceneEnd && sourceTime < sourceEnd - 0.02
+      const still = activeHost?.querySelector('img')
+      const pendingFrame = needsVideo ? !video?.error && (!video || video.readyState < 2) : !!still && !still.complete
+      setFramePending(pendingFrame)
       const narration = narrationAt(primaryNarration, currentTime)
       const waiting = playingRef.current && (
         (needsVideo && (!video || video.readyState < 3 || video.seeking)) ||
@@ -636,7 +642,7 @@ export function VideoPreview({
     return validModes.includes(mode as any) ? (mode as React.CSSProperties['mixBlendMode']) : 'normal'
   }
 
-  if (!hasContent) {
+  if (!hasContent && !loadingMedia) {
     return (
       <div className="grain flex h-full w-full items-center justify-center rounded-xl border border-dashed border-border bg-surface-1">
         <div className="text-center">
@@ -673,6 +679,7 @@ export function VideoPreview({
           else {const item=timeline[sceneAt(timeline,clockRef.current)];if(item&&clockRef.current<item.start+item.duration)onSelectScene?.(item.scene.id)}
         }}
       >
+        {(loadingMedia || framePending || isBuffering) && <div role="status" className="pointer-events-none absolute inset-0 z-40 grid place-items-center"><span className="flex items-center gap-2 rounded-md bg-black/80 px-3 py-2 text-xs text-white"><Loader2 className="h-4 w-4 text-brand-cyan motion-safe:animate-spin" />Carregando mídia…</span></div>}
         {/* Stage = the actual output frame (9:16, 16:9…). Clips fill it (cover) and animations
             zoom INSIDE it — same framing the CapCut export uses. */}
         <div

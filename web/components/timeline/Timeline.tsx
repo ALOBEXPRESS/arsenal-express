@@ -58,6 +58,7 @@ import { narrationLane, narrationLaneName } from '@/lib/audio/narrationLanes'
 import { useMusicDucking } from '@/lib/hooks/useMusicDucking'
 
 interface TimelineProps {
+  loadingMedia?: boolean
   projectId: string
   scenes: Scene[]
   assets: Asset[]
@@ -177,6 +178,7 @@ function Waveform({ seed, width, className }: { seed: string; width: number; cla
 // ---------------------------------------------------------------------------
 
 interface ClipBlockProps {
+  loadingMedia?: boolean
   item: TimedScene
   snapTo?: number[]
   pps: number
@@ -194,10 +196,19 @@ interface ClipBlockProps {
   onTrim: (newDuration: number, newTrim: number) => void
 }
 
-function ClipBlock({ item, snapTo = [], pps, active, selected, dragging, onSelect, onEdit, onDelete, onExportAudio, exportingAudio, onDragStart, onDragEnd, onTrim }: ClipBlockProps) {
+function ClipBlock({ loadingMedia, item, snapTo = [], pps, active, selected, dragging, onSelect, onEdit, onDelete, onExportAudio, exportingAudio, onDragStart, onDragEnd, onTrim }: ClipBlockProps) {
   const media: Asset | undefined = item.videoAsset || item.imageAsset
   const thumb = (media?.metadata?.thumbnail as string | undefined) || (item.imageAsset ? item.imageAsset.url : undefined)
   
+  const [loaded, setLoaded] = useState<{url:string; ok:boolean} | null>(null)
+  useEffect(() => {
+    if (!thumb) return
+    const image = new Image()
+    image.onload = () => setLoaded({url:thumb, ok:true})
+    image.onerror = () => setLoaded({url:thumb, ok:false})
+    image.src = thumb
+    return () => { image.onload = null; image.onerror = null }
+  }, [thumb])
   const width = Math.max(item.duration * pps, 6)
   const anim = ANIMATION_BY_ID.get(normalizeAnimation(item.scene.animation_type) as never)
   const name = media?.filename.replace(/\.[^.]+$/, '') || item.scene.narration_text
@@ -295,7 +306,9 @@ function ClipBlock({ item, snapTo = [], pps, active, selected, dragging, onSelec
       }}
     >
       {/* Background with gradient overlay */}
-      {thumb ? (
+      {(loadingMedia || (thumb && loaded?.url !== thumb)) ? (
+        <div className="absolute inset-0 grid place-items-center bg-surface-2"><Loader2 aria-label="Carregando miniatura" className="h-5 w-5 text-brand-cyan motion-safe:animate-spin" /></div>
+      ) : thumb && loaded?.ok ? (
         <>
           <div
             ref={el => revealThumbnail(el, media?.id)}
@@ -653,6 +666,7 @@ function LaneClip({ highlightId, id, start, duration, pps, selected, maxDuration
 // ---------------------------------------------------------------------------
 
 export function Timeline({
+  loadingMedia,
   projectId,
   scenes,
   assets,
@@ -2230,6 +2244,7 @@ export function Timeline({
                   {timeline.map((item) => (
                     <ClipBlock
                       key={item.scene.id}
+                      loadingMedia={loadingMedia}
                       item={item}
                       snapTo={magnetEnabled ? [usePlayhead.getState().time, ...timeline.flatMap(t => [t.start, t.start + t.duration])] : []}
                       pps={scale}
