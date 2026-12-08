@@ -126,6 +126,8 @@ export default function ProjectPage({ params }: ProjectPageProps) {
   const [showExport, setShowExport] = useState(false)
   const [showAssembly, setShowAssembly] = useState(false)
   const [sidebarTab, setSidebarTab] = useState<'assets' | 'sfx'>('assets')
+  const [monitorRight,setMonitorRight] = useState(false)
+  useEffect(()=>{setMonitorRight(localStorage.getItem('editor.monitorSide')==='right')},[])
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [timelineHeight, setTimelineHeight] = useState(230)
   const [inspectorHeight, setInspectorHeight] = useState(400) // Initial height in pixels
@@ -413,6 +415,81 @@ export default function ProjectPage({ params }: ProjectPageProps) {
     }
   }
 
+  const portrait = (tracks.sub.source_settings?.output_format || project.settings?.output_format) === '9:16'
+  const mediaBin = (
+        <aside
+          ref={sidebarRef}
+          className="min-h-0 h-full flex-shrink-0 border-r border-border bg-surface-1 flex flex-col overflow-hidden"
+          style={{
+            flex: portrait ? '1 1 0%' : undefined, minWidth: 0, width: portrait ? 'auto' : sidebarCollapsed ? '0px' : '16rem', // w-64
+            transition: 'width 0.4s cubic-bezier(0.4, 0, 0.2, 1)',
+          }}
+        >
+          {/* Tab switcher */}
+          <div className="flex border-b border-border bg-surface-0">
+            <button
+              onClick={() => setSidebarTab('assets')}
+              className={cn(
+                'flex-1 px-3 py-2 text-[12px] font-medium transition-colors',
+                sidebarTab === 'assets'
+                  ? 'border-b-2 border-primary bg-surface-1 text-foreground'
+                  : 'text-muted-foreground hover:text-foreground hover:bg-surface-1/50'
+              )}
+            >
+              Mídias
+            </button>
+            <button
+              onClick={() => setSidebarTab('sfx')}
+              className={cn(
+                'flex-1 px-3 py-2 text-[12px] font-medium transition-colors',
+                sidebarTab === 'sfx'
+                  ? 'border-b-2 border-primary bg-surface-1 text-foreground'
+                  : 'text-muted-foreground hover:text-foreground hover:bg-surface-1/50'
+              )}
+            >
+              Efeitos Sonoros
+            </button>
+          </div>
+          
+          {/* Tab content */}
+          <div className="flex-1 overflow-y-auto">
+            {sidebarTab === 'assets' ? (
+              <AssetLibrary dynamicImport={dynamicImport} showUpload={showUpload} setShowUpload={setShowUpload} onArchive={async (name, index) => {
+                const sequence = await tracks.prepareArchive(name, index)
+                setOpenSequenceIds(ids => ids.includes(sequence) ? ids : [...ids, sequence])
+                return sequence
+              }} projectId={id} sequenceId={subId} referencedAssetIds={sequenceAssetIds(tracks.sub, subScenes)} onNarrationAsset={asset => tracks.appendNarration(asset)} onSelectAsset={(a) => select({ kind: 'asset', id: a.id })} />
+            ) : (
+              <SoundEffectsLibrary projectId={id} />
+            )}
+          </div>
+        </aside>
+  )
+  const monitor = (
+<div style={portrait ? {flex:'0 0 clamp(18rem, 29%, 34rem)'} : undefined} className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center bg-surface-0 p-2">
+              <div className="h-full w-full">
+                <VideoPreview
+                  key={subId}
+                  scenes={subScenes}
+                  assets={assets || []}
+                  narrationTrack={narrationTrack}
+                  overlays={tracks.overlays}
+                  imageOverlays={tracks.imageOverlays}
+                  audioClips={tracks.audioClips}
+                  adjustments={tracks.adjustments}
+                  transitionDuration={syncSettings.transition.duration}
+                  format={tracks.sub.source_settings?.output_format || project.settings?.output_format || 'auto'}
+                  savingFormat={setOutputFormat.isPending}
+                  onFormatChange={format => setOutputFormat.mutate({ id, format, subId }, { onError: () => toast.error('Não foi possível salvar a proporção.') })}
+                  onSelectScene={sceneId=>{select({kind:'scene',id:sceneId});setInspectorCollapsed(false)}}
+                  selectedOverlayId={selection?.kind === 'overlay' ? selection.id : null}
+                  onSelectOverlay={(oid) => select({ kind: 'overlay', id: oid })}
+                  onOverlayChange={tracks.updateOverlay}
+                  overlayBarHeight={syncSettings.overlay_bars.height_override}
+                />
+              </div>
+            </div>
+  )
   return (
     // Full-viewport editor: covers the dashboard header so the timeline is never cut off
     <div className="fixed inset-0 z-40 flex flex-col bg-surface-0">
@@ -496,6 +573,10 @@ export default function ProjectPage({ params }: ProjectPageProps) {
               setSavingNavigation(false)
             }
           }}><KeyRound />{savingNavigation ? 'Salvando edição…' : 'Chaves de API'}</Button>
+          {portrait && <button type="button" className="rounded-md border border-border px-3 py-2 text-xs hover:bg-surface-2" onClick={()=>{
+            setMonitorRight(!monitorRight)
+            localStorage.setItem('editor.monitorSide',monitorRight?'left':'right')
+          }}>{monitorRight?'Mover monitor para a esquerda':'Mover monitor para a direita'}</button>}
           <ExportMenu
             projectTitle={project.title}
             timelines={exportTimelines}
@@ -508,9 +589,9 @@ export default function ProjectPage({ params }: ProjectPageProps) {
         </div>
       </header>
 
-      <div className="flex min-h-0 flex-1 overflow-hidden">
+      <div className={cn("flex min-h-0 flex-1 overflow-hidden",portrait && monitorRight && "flex-row-reverse")}>
         {/* Collapse toggle button */}
-        <button
+        {!portrait && <button
           onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
           className="absolute left-0 top-1/2 z-50 flex h-12 w-6 -translate-y-1/2 items-center justify-center rounded-r-md border border-l-0 border-border bg-surface-1 text-muted-foreground transition-all hover:bg-surface-2 hover:text-foreground"
           style={{
@@ -520,88 +601,19 @@ export default function ProjectPage({ params }: ProjectPageProps) {
           aria-label={sidebarCollapsed ? 'Expandir sidebar' : 'Recolher sidebar'}
         >
           {sidebarCollapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
-        </button>
+        </button>}
 
         {/* Media bin with tabs */}
-        <aside
-          ref={sidebarRef}
-          className="flex-shrink-0 border-r border-border bg-surface-1 flex flex-col overflow-hidden"
-          style={{
-            width: sidebarCollapsed ? '0px' : '16rem', // w-64
-            transition: 'width 0.4s cubic-bezier(0.4, 0, 0.2, 1)',
-          }}
-        >
-          {/* Tab switcher */}
-          <div className="flex border-b border-border bg-surface-0">
-            <button
-              onClick={() => setSidebarTab('assets')}
-              className={cn(
-                'flex-1 px-3 py-2 text-[12px] font-medium transition-colors',
-                sidebarTab === 'assets'
-                  ? 'border-b-2 border-primary bg-surface-1 text-foreground'
-                  : 'text-muted-foreground hover:text-foreground hover:bg-surface-1/50'
-              )}
-            >
-              Mídias
-            </button>
-            <button
-              onClick={() => setSidebarTab('sfx')}
-              className={cn(
-                'flex-1 px-3 py-2 text-[12px] font-medium transition-colors',
-                sidebarTab === 'sfx'
-                  ? 'border-b-2 border-primary bg-surface-1 text-foreground'
-                  : 'text-muted-foreground hover:text-foreground hover:bg-surface-1/50'
-              )}
-            >
-              Efeitos Sonoros
-            </button>
-          </div>
-          
-          {/* Tab content */}
-          <div className="flex-1 overflow-y-auto">
-            {sidebarTab === 'assets' ? (
-              <AssetLibrary dynamicImport={dynamicImport} showUpload={showUpload} setShowUpload={setShowUpload} onArchive={async (name, index) => {
-                const sequence = await tracks.prepareArchive(name, index)
-                setOpenSequenceIds(ids => ids.includes(sequence) ? ids : [...ids, sequence])
-                return sequence
-              }} projectId={id} sequenceId={subId} referencedAssetIds={sequenceAssetIds(tracks.sub, subScenes)} onNarrationAsset={asset => tracks.appendNarration(asset)} onSelectAsset={(a) => select({ kind: 'asset', id: a.id })} />
-            ) : (
-              <SoundEffectsLibrary projectId={id} />
-            )}
-          </div>
-        </aside>
+        {portrait ? monitor : mediaBin}
 
         {/* Monitor + timeline (min-w-0 keeps the lanes from widening the page) */}
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden" style={{ transition: 'width 0.4s cubic-bezier(0.4, 0, 0.2, 1)' }}>
-          <div className="flex min-h-0 flex-1 overflow-hidden">
-            <div className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center bg-surface-0 p-2">
-              <div className="h-full w-full">
-                <VideoPreview
-                  key={subId}
-                  scenes={subScenes}
-                  assets={assets || []}
-                  narrationTrack={narrationTrack}
-                  overlays={tracks.overlays}
-                  imageOverlays={tracks.imageOverlays}
-                  audioClips={tracks.audioClips}
-                  adjustments={tracks.adjustments}
-                  transitionDuration={syncSettings.transition.duration}
-                  format={tracks.sub.source_settings?.output_format || project.settings?.output_format || 'auto'}
-                  savingFormat={setOutputFormat.isPending}
-                  onFormatChange={format => setOutputFormat.mutate({ id, format, subId }, { onError: () => toast.error('Não foi possível salvar a proporção.') })}
-                  onSelectScene={sceneId=>{select({kind:'scene',id:sceneId});setInspectorCollapsed(false)}}
-                  selectedOverlayId={selection?.kind === 'overlay' ? selection.id : null}
-                  onSelectOverlay={(oid) => select({ kind: 'overlay', id: oid })}
-                  onOverlayChange={tracks.updateOverlay}
-                  overlayBarHeight={syncSettings.overlay_bars.height_override}
-                />
-              </div>
-            </div>
-
+          <div className={cn("flex min-h-0 flex-1 overflow-hidden",portrait && monitorRight && "flex-row-reverse")}>
+            {portrait ? mediaBin : monitor}
             {/* Properties with collapse/expand - overlays timeline when expanded */}
             <div className="relative flex flex-col flex-shrink-0 border-l border-border bg-surface-1"
               style={{
-                width: sidebarCollapsed ? '34rem' : '18rem',
+                width: !portrait && sidebarCollapsed ? '34rem' : '18rem',
                 transition: isResizing ? 'none' : 'width 0.4s cubic-bezier(0.4, 0, 0.2, 1)',
               }}
             >
