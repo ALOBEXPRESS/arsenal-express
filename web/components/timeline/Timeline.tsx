@@ -3,6 +3,7 @@
 import { animateArrival } from '@/lib/editor/arrivalMotion'
 import { revealThumbnail } from '@/lib/editor/recoveredThumbnail'
 import { gsap } from 'gsap'
+import * as ToolIcons from './toolIcons'
 import { mergeScenePropertyEdits, type ScenePropertyEdit } from '@/lib/editor/sceneEdits'
 
 import { CaptionButton } from '@/components/editor/CaptionButton'
@@ -41,7 +42,7 @@ import { newClipId, type Tracks } from '@/lib/hooks/useTracks'
 import { useSFXManifest } from '@/hooks/useSFXManifest'
 import { Button } from '@/components/ui/button'
 import { confirmDialog, isConfirmOpen } from '@/components/ui/confirm'
-import { buildTimeline, totalDuration, formatTime, formatClock, type TimedScene } from '@/lib/timeline'
+import { buildTimeline, totalDuration, formatTime, formatTimecode, formatClock, type TimedScene } from '@/lib/timeline'
 import { normalizeAnimation, normalizeTransition, ANIMATION_BY_ID, TRANSITION_BY_ID } from '@/lib/sync/presets'
 import { usePlayhead } from '@/lib/stores/playhead'
 import { useDragAsset, ASSET_MIME } from '@/lib/stores/drag'
@@ -84,14 +85,29 @@ interface TimelineProps {
   subId: string
 }
 
+const editTools = [
+  ['select','Seleção','MousePointer2'], ['ripple','Ripple · ajustar duração','ArrowRightToLine'],
+  ['track','Selecionar faixa a partir da cena','ListEnd'], ['rate','Esticar velocidade','Timer'],
+  ['roll','Rolagem · mover corte','Columns2'], ['razor','Lâmina · cortar no clique','Scissors'],
+  ['slip','Slip · deslocar conteúdo','MoveHorizontal'], ['slide','Slide · deslizar cena','ArrowLeftRight'],
+  ['pen','Caneta · definir volume no clipe','PenTool'], ['hand','Mão · mover visualização','Hand'],
+  ['zoom','Zoom · Shift para diminuir','ZoomIn'],
+] as const
+type EditTool = typeof editTools[number][0]
+
 type Lane = 'main' | 'overlay' | 'audio' | 'sfx' | 'adjust' | 'narration'
 
-const GUTTER = 92
+const GUTTER = 108
 const MIN_PPS = 4
 const MAX_PPS = 160
 const SNAP_PX = 7
 const IMAGE_DEFAULT_S = 5
 const SCENE_MIME = 'application/x-syncexpress-scene'
+
+function SequenceTimecode() {
+  const time = usePlayhead(state => state.time)
+  return <span title="Posição do playhead · minutos, segundos e quadros" className="font-mono text-xs font-semibold tabular-nums text-brand-cyan">{formatTimecode(time)}</span>
+}
 
 function rulerStep(pps: number) {
   // seconds between labels so labels are >= ~70px apart
@@ -686,6 +702,7 @@ export function Timeline({
   const [pps, setPps] = useState<number | null>(null) // null = fit
   // Always open a project/sequence in fit mode. Manual zoom lasts for this visit.
   useEffect(() => { setPps(null) }, [projectId, activeSub])
+  const [tool,setTool] = useState<EditTool>('select')
   const scroller = useRef<HTMLDivElement>(null)
   const revealedSequence = useRef('')
   useEffect(()=>{
@@ -942,6 +959,10 @@ export function Timeline({
     })
   }
   const contentWidth = pps === null ? viewport + 24 : Math.max(viewport + 24, (total + 10) * scale + 40)
+  const [scrollOffset, setScrollOffset] = useState(0)
+  const visibleWidth = Math.max(1, viewport + 24)
+  const overviewWidth = Math.max(contentWidth, visibleWidth)
+  const overviewDrag = useRef<{x:number; left:number; span:number; width:number; scale:number; resize:boolean} | null>(null)
   const step = rulerStep(scale)
   const zoom = (factor: number) => { stopFit(); setPps(Math.min(MAX_PPS, Math.max(MIN_PPS, scale * factor))) }
 
@@ -1280,7 +1301,7 @@ export function Timeline({
     return scene && scene.videoAsset ? scene.scene : null
   }, [timeline, activeSceneIndex])
 
-  const handleSplitAtPlayhead = useCallback(async () => {
+  const splitAt = useCallback(async (activeSceneIndex: number | undefined, clicked?: TimedScene) => {
     if (splitScene.isPending) return
     console.log('[Cut] Starting cut at playhead:', activeSceneIndex)
     
@@ -1289,7 +1310,7 @@ export function Timeline({
       return
     }
     
-    if (selection?.kind === 'narration') {
+    if (!clicked && selection?.kind === 'narration') {
       const index = Number(selection.id), original = narrationTrack[index]
       if (!original) return
       const parts = splitAudioClip({...original,id:'narration',volume:original.volume ?? 1,speed:original.speed || 1},activeSceneIndex,'right')
@@ -1300,7 +1321,7 @@ export function Timeline({
       history.push({sceneId:'narration',beforeDuration:original.duration,afterDuration:parts[0].duration,beforeTrim:0,afterTrim:0,narrationSplit:{before:narrationTrack,after}})
       setCutHistory(history);setCutHistoryIndex(history.length-1);select({kind:'narration',id:String(index+1)});return
     }
-    if (selection?.kind === 'audio') {
+    if (!clicked && selection?.kind === 'audio') {
       const original = audioClips.find(c => c.id === selection.id)
       const parts = original && splitAudioClip(original, activeSceneIndex, crypto.randomUUID())
       if (!original || !parts) { toast.info('Posicione a agulha dentro do áudio para dividir.'); return }
@@ -1312,14 +1333,14 @@ export function Timeline({
       select({ kind: 'audio', id: parts[1].id })
       return
     }
-    if (selection?.kind === 'overlay') {
+    if (!clicked && selection?.kind === 'overlay') {
       const selected = overlays.find(o => o.id === selection.id)
       if (!selected || activeSceneIndex <= selected.start + 0.05 || activeSceneIndex >= selected.start + selected.duration - 0.05) { toast.info('Posicione a agulha dentro da overlay para dividir.'); return }
       const pair = selected.assembly_bar && overlays.find(o => o.id !== selected.id && o.assembly_bar && o.assembly_bar !== selected.assembly_bar && o.asset_id === selected.asset_id && Math.abs(o.start - selected.start) < 0.001 && Math.abs(o.duration - selected.duration) < 0.001)
       tracks.splitOverlays([selected.id, ...(pair ? [pair.id] : [])], activeSceneIndex)
       return
     }
-    const scene = selectedSceneAtPlayhead
+    const scene = clicked?.scene ?? selectedSceneAtPlayhead
     console.log('[Cut] Selected scene:', scene)
     
     if (!scene) {
@@ -1370,6 +1391,8 @@ export function Timeline({
       toast.error('Falha ao cortar', { description: err instanceof Error ? err.message : 'Erro desconhecido' })
     }
   }, [selectedSceneAtPlayhead, timeline, activeSceneIndex, projectId, scenes, select, patchScene, splitScene, cutHistory, cutHistoryIndex, selection, overlays, tracks, audioClips, narrationTrack])
+  const handleSplitAtPlayhead = useCallback(() => splitAt(activeSceneIndex), [splitAt, activeSceneIndex])
+
 
   // Undo last cut
   // Capture the settled positions before a structural edit. Assembly may replace scene IDs.
@@ -1822,8 +1845,15 @@ export function Timeline({
         </div>
       </div>
 
+      <div role="group" aria-label="Ferramentas da timeline" className="flex shrink-0 items-center gap-1 overflow-x-auto border-y border-border bg-surface-1 px-3 py-1">
+        {editTools.map(([id,label,icon])=>{
+          const Icon=ToolIcons[icon]
+          return <button type="button" key={id} title={label} aria-label={label} aria-pressed={tool===id} onClick={()=>setTool(id)}
+            className={tool===id?'rounded bg-brand-cyan/15 p-1.5 text-brand-cyan':'rounded p-1.5 text-muted-foreground hover:bg-surface-2 hover:text-foreground'}><Icon size={16}/></button>
+        })}
+      </div>
       {/* Lanes */}
-      <div ref={scroller} className="relative min-h-0 flex-1 overflow-x-auto overflow-y-auto">
+      <div ref={scroller} onScroll={event=>setScrollOffset(event.currentTarget.scrollLeft)} className="relative min-h-0 flex-1 overflow-x-auto overflow-y-auto">
         {isLoading ? (
           <div className="flex gap-2 p-4">
             {[...Array(6)].map((_, i) => (
@@ -1834,7 +1864,7 @@ export function Timeline({
           <div className="relative flex h-full" style={{ width: contentWidth + GUTTER, minHeight: 28 + (baseTrackHeight - 28) * laneScale, ['--lane-scale' as string]: laneScale }}>
             {/* Sticky lane labels */}
             <div className="sticky left-0 z-40 flex self-stretch shrink-0 flex-col border-r border-border/80 bg-gradient-to-br from-neutral-900 via-neutral-950 to-black text-[11px] text-muted-foreground shadow-lg" style={{ width: GUTTER }}>
-              <div className="sticky top-0 z-50 h-7 shrink-0 border-b border-border/50 bg-gradient-to-b from-neutral-900 to-neutral-950" />
+              <div className="sticky top-0 z-50 flex h-7 shrink-0 items-center justify-center border-b border-border/50 bg-neutral-950"><SequenceTimecode /></div>
               <div className="mt-[calc(6px*var(--lane-scale))] flex h-[calc(28px*var(--lane-scale))] shrink-0 items-center gap-1.5 pl-2.5 pr-1 transition-colors hover:bg-white/5">
                 <SlidersVertical className="h-3.5 w-3.5 text-brand-cyan" aria-hidden /> 
                 <span className="font-medium">Ajuste</span>
@@ -1870,19 +1900,19 @@ export function Timeline({
                 <span className="font-medium">Overlays</span>
               </div>
               <div className="my-[calc(8px*var(--lane-scale))] flex min-h-[calc(100px*var(--lane-scale))] flex-1 items-center gap-1.5 px-2.5 transition-colors hover:bg-white/5">
-                <Clapperboard className="h-3.5 w-3.5 text-blue-500" aria-hidden /> 
+                <span className="rounded bg-surface-2 px-1 font-mono text-[10px] text-blue-300">V1</span>
                 <span className="font-semibold">Mídia</span>
               </div>
-              {narrationLanes.map(lane => <div key={lane} className="flex h-[calc(36px*var(--lane-scale))] shrink-0 items-center gap-1.5 px-2.5 transition-colors hover:bg-white/5">
-                <Mic className="h-3.5 w-3.5 text-violet-400" aria-hidden />
+              {narrationLanes.map((lane,index) => <div key={lane} className="flex h-[calc(36px*var(--lane-scale))] shrink-0 items-center gap-1.5 px-2.5 transition-colors hover:bg-white/5">
+                <span className="rounded bg-surface-2 px-1 font-mono text-[10px] text-emerald-300">A{index+1}</span>
                 <span className="font-medium">{narrationLaneName(lane)}</span>
               </div>)}
               <div className="mt-[calc(6px*var(--lane-scale))] flex h-[calc(36px*var(--lane-scale))] shrink-0 items-center gap-1.5 px-2.5 transition-colors hover:bg-white/5">
-                <Music className="h-3.5 w-3.5 text-emerald-400" aria-hidden /> 
+                <span className="rounded bg-surface-2 px-1 font-mono text-[10px] text-emerald-300">A{narrationLanes.length+1}</span>
                 <span className="font-medium">Áudio</span>
               </div>
               <div className="mb-[calc(6px*var(--lane-scale))] mt-[calc(6px*var(--lane-scale))] flex h-[calc(36px*var(--lane-scale))] shrink-0 items-center gap-1.5 px-2.5 transition-colors hover:bg-white/5">
-                <Sparkles className="h-3.5 w-3.5 text-pink-400" aria-hidden /> 
+                <span className="rounded bg-surface-2 px-1 font-mono text-[10px] text-emerald-300">A{narrationLanes.length+2}</span>
                 <span className="font-medium">SFX</span>
               </div>
             </div>
@@ -1892,9 +1922,67 @@ export function Timeline({
                 ref={content}
                 className="relative flex h-full flex-col"
                 style={{ width: contentWidth - 24 }}
-                onClickCapture={(e) => { if (e.ctrlKey || (e.shiftKey && (e.target as HTMLElement).closest('[data-selection-kind="scene"]'))) { e.preventDefault(); e.stopPropagation() } }}
+                onClickCapture={(e) => { if (tool!=='select' || e.ctrlKey || (e.shiftKey && (e.target as HTMLElement).closest('[data-selection-kind="scene"]'))) { e.preventDefault(); e.stopPropagation() } }}
                 onPointerDownCapture={(e) => {
                   const sceneElement = (e.target as HTMLElement).closest<HTMLElement>('[data-selection-kind="scene"]')
+                  if (tool !== 'select' && e.button === 0) {
+                    const root = e.currentTarget
+                    const item = timeline.find(t=>t.scene.id===sceneElement?.dataset.selectionId)
+                    if (!item && tool!=='hand' && tool!=='zoom') return
+                    e.preventDefault()
+                    e.stopPropagation()
+                    const x = e.clientX, y = e.clientY
+                    if (tool==='zoom') { zoom(e.shiftKey?0.8:1.25); return }
+                    if (tool==='razor' && item) { void splitAt(timeAt(x),item); return }
+                    if (tool==='track' && item) {
+                      const items=timeline.slice(item.index).map(t=>({kind:'scene' as const,id:t.scene.id}))
+                      useSelection.setState({selection:items[0],selectedItems:items,allScenes:false})
+                      return
+                    }
+                    const el=scroller.current!
+                    const left=el.scrollLeft, top=el.scrollTop
+                    const bounds=sceneElement?.getBoundingClientRect()
+                    root.setPointerCapture(e.pointerId)
+                    const move=(ev:PointerEvent)=>{
+                      if(tool==='hand') el.scrollTo(left+x-ev.clientX,top+y-ev.clientY)
+                    }
+                    const cleanup=()=>{
+                      root.removeEventListener('pointermove',move)
+                      root.removeEventListener('pointerup',finish)
+                      root.removeEventListener('lostpointercapture',cleanup)
+                    }
+                    const finish=(ev:PointerEvent)=>{
+                      cleanup()
+                      if(!item || tool==='hand') return
+                      const delta=(ev.clientX-x)/scale
+                      if(tool!=='pen' && Math.abs(ev.clientX-x)<2) return
+                      const edits:ScenePropertyEdit[]=[]
+                      const propose=(t:TimedScene,duration:number,trim:number,rate=t.rate)=>{
+                        const end=trim+duration*rate
+                        if(duration<0.1 || trim<0 || rate<=0 || end>(t.videoAsset?.duration || Infinity)+0.001) return false
+                        edits.push({id:t.scene.id,before:{audio_duration:t.scene.audio_duration,metadata:t.scene.metadata},
+                          after:{audio_duration:duration,metadata:{...t.scene.metadata,trim,trim_end:end,speed:rate}}})
+                        return true
+                      }
+                      const prev=timeline[item.index-1], next=timeline[item.index+1]
+                      let valid=true
+                      if(tool==='pen' && bounds) {
+                        const volume=Math.max(0,Math.min(1,(bounds.bottom-ev.clientY)/bounds.height))
+                        edits.push({id:item.scene.id,before:{metadata:item.scene.metadata},after:{metadata:{...item.scene.metadata,volume}}})
+                      } else if(tool==='ripple') valid=propose(item,item.duration+delta,item.trim)
+                      else if(tool==='rate') valid=propose(item,item.duration+delta,item.trim,item.rate*item.duration/(item.duration+delta))
+                      else if(tool==='slip') valid=propose(item,item.duration,item.trim+delta*item.rate)
+                      else if(tool==='roll') valid=!!next && propose(item,item.duration+delta,item.trim) && propose(next,next.duration-delta,next.trim+delta*next.rate)
+                      else if(tool==='slide') valid=!!prev && !!next && propose(prev,prev.duration+delta,prev.trim) && propose(next,next.duration-delta,next.trim+delta*next.rate)
+                      if(!valid) {toast.info('O movimento ultrapassa os limites das cenas ou da mídia.');return}
+                      for(const edit of edits) patchScene(edit.id,edit.after)
+                      window.dispatchEvent(new CustomEvent('scene-properties-edit',{detail:{projectId,subId,edits}}))
+                    }
+                    root.addEventListener('pointermove',move)
+                    root.addEventListener('pointerup',finish)
+                    root.addEventListener('lostpointercapture',cleanup)
+                    return
+                  }
                   if (e.shiftKey && e.button === 0 && sceneElement) {
                     const end = timeline.findIndex(t => t.scene.id === sceneElement.dataset.selectionId)
                     if (end < 0) return
@@ -2336,6 +2424,37 @@ export function Timeline({
             </div>
           </div>
         )}
+      </div>
+      <div className="flex h-7 shrink-0 items-center border-t border-border bg-surface-1 pr-3">
+        <span className="shrink-0 pl-3 text-[10px] text-muted-foreground" style={{width:GUTTER}}>Navegação</span>
+        <div className="relative h-4 flex-1 touch-none rounded bg-surface-0"
+          onPointerDown={event=>{
+            if (event.button !== 0 || !scroller.current) return
+            stopFit()
+            const rect = event.currentTarget.getBoundingClientRect()
+            const target = event.target as HTMLElement
+            if (!target.closest('button')) scroller.current.scrollLeft = (event.clientX-rect.left)/rect.width*overviewWidth-visibleWidth/2
+            overviewDrag.current = {x:event.clientX,left:scroller.current.scrollLeft,span:overviewWidth,width:rect.width,scale,resize:!!target.closest('[data-resize]')}
+            event.currentTarget.setPointerCapture(event.pointerId)
+          }}
+          onPointerMove={event=>{
+            const drag = overviewDrag.current
+            if (!drag || !scroller.current) return
+            const delta = (event.clientX-drag.x)*drag.span/drag.width
+            if (drag.resize) {
+              const next = Math.max(Math.min(fitPps,MAX_PPS), Math.min(MAX_PPS, drag.scale*visibleWidth/Math.max(1,visibleWidth+delta)))
+              setPps(next)
+              scroller.current.scrollLeft = drag.left*next/drag.scale
+            } else scroller.current.scrollLeft = drag.left+delta
+          }}
+          onLostPointerCapture={()=>{overviewDrag.current=null}}>
+          <div className="absolute inset-y-0 flex rounded border border-brand-cyan/50 bg-brand-cyan/15" style={{left:Math.min(scrollOffset,overviewWidth-visibleWidth)/overviewWidth*100+'%',width:visibleWidth/overviewWidth*100+'%'}}>
+            <button type="button" title="Mover a janela da timeline" aria-label="Mover a janela da timeline" className="min-w-0 flex-1 touch-none cursor-grab rounded-l focus-visible:outline-primary"
+              onKeyDown={event=>{if(event.key==='ArrowLeft'||event.key==='ArrowRight'){event.preventDefault();event.stopPropagation();scroller.current?.scrollBy({left:(event.key==='ArrowLeft'?-1:1)*visibleWidth/4})}}}/>
+            <button type="button" data-resize title="Ajustar zoom · arraste ou use as setas" aria-label="Ajustar zoom da janela" className="w-3 max-w-full touch-none cursor-ew-resize rounded-r border-l border-brand-cyan/60 bg-brand-cyan/30 focus-visible:outline-primary"
+              onKeyDown={event=>{if(event.key==='ArrowLeft'||event.key==='ArrowRight'){event.preventDefault();event.stopPropagation();zoom(event.key==='ArrowLeft'?1.25:0.8)}}}/>
+          </div>
+        </div>
       </div>
     </div>
   )

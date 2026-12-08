@@ -1100,7 +1100,7 @@ export function VideoPreview({
         </button>
       </div>
 
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface-1 px-2 py-1.5" role="group" aria-label="Monitor de Programa">
+      <div className="mt-2 grid grid-cols-1 items-center gap-2 rounded-lg border border-border bg-surface-1 px-2 py-1.5 lg:grid-cols-[1fr_auto_1fr]" role="group" aria-label="Monitor de Programa">
         <div className="flex items-center gap-1 text-xs">
           <select aria-label="Zoom do monitor" title="Zoom do monitor" className="rounded bg-surface-2 p-1" value={zoomLevel} onChange={e=>setZoomLevel(Number(e.target.value))}>
             {[0,.25,.5,1,1.5,2].map(z=><option key={z} value={z}>{z ? z*100+'%' : 'Ajustar'}</option>)}
@@ -1124,7 +1124,7 @@ export function VideoPreview({
               (Icon===Play || Icon===Pause || (Icon===Repeat2 && loop)) && 'bg-primary/15 text-primary')}
             onClick={()=>void action()}><Icon size={16} aria-hidden /></button>)}
         </div>
-        <div className="flex items-center">
+        <div className="flex items-center justify-end">
         {onFormatChange && <label className="mr-2 text-xs text-muted-foreground">Proporção <select aria-label="Proporção do projeto" disabled={savingFormat} className="ml-1 rounded bg-surface-2 p-1" value={format} onChange={e => onFormatChange(e.target.value as OutputFormat)}><option value="auto">Original</option><option value="16:9">16:9 · Horizontal</option><option value="9:16">9:16 · Vertical</option><option value="1:1">1:1 · Quadrado</option></select></label>}
         <button type="button" aria-label="Tela cheia" title="Tela cheia" className="rounded p-1.5 hover:bg-white/10" onClick={() => { if (document.fullscreenElement) void document.exitFullscreen(); else void fullscreenRef.current?.requestFullscreen() }}><Maximize2 className="h-4 w-4" /></button>
       </div>
