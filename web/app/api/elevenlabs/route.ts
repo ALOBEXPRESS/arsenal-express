@@ -1,3 +1,4 @@
+import { fitDaydreamPrompt } from '@/lib/musicPrompt'
 import {NextResponse} from 'next/server'
 import {z} from 'zod'
 import { elevenLabsRequest } from '@/lib/elevenlabsAccounts'
@@ -77,7 +78,8 @@ export async function POST(request: Request) {
        const usage = z.object({used:z.number(),limit:z.number(),songs_left:z.number()}).parse(await result.json())
        return NextResponse.json({used:usage.used,limit:usage.limit,remaining:usage.songs_left})
      }
-     if(Array.from(data.prompt).length>400)return fail('O Daydream aceita descrições de até 400 caracteres.',400)
+     const prompt = fitDaydreamPrompt(data.prompt)
+     if (!prompt) return fail('Informe a descrição da música.',400)
      const {data:accounts,error} = await storageAdmin().from('user_api_credentials')
        .select('provider').eq('user_id',user.id).or('provider.eq.daydream,provider.like.daydream:%').order('provider')
      if(error)return fail('Não foi possível consultar as contas Daydream.',503)
@@ -87,7 +89,7 @@ export async function POST(request: Request) {
        const credential = candidate===data.account ? key : await effectiveApiKey(user.id,candidate,user.isAdmin)
        if(!credential)continue
        options.headers.Authorization = 'Bearer '+credential
-       created = await fetch(api+'/songs',{...options,method:'POST',body:JSON.stringify({prompt:data.prompt,duration:data.seconds,variations:1})})
+       created = await fetch(api+'/songs',{...options,method:'POST',body:JSON.stringify({prompt,duration:data.seconds,variations:1})})
        if(created.ok)break
        if(created.status!==402)return fail('O Daydream recusou a geração (HTTP '+created.status+').',created.status)
      }

@@ -1,5 +1,6 @@
 'use client'
 
+import { fitDaydreamPrompt } from '@/lib/musicPrompt'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -90,10 +91,7 @@ export function NarrationButton({ onGenerated, projectId, sequenceId, tracks, ti
       }
       if (latest.current !== signature) throw Error('A sequência mudou. Gere a sugestão novamente.')
       if (purpose === 'music') {
-        const clean = text.replace(/^\s*\*\*[^\n]*\*\*\s*/u, '').trim()
-        const characters = Array.from(clean)
-        const shortened = characters.length > 400 ? characters.slice(0, 400).join('').replace(/\s+\S*$/u, '').trim() : clean
-        saveMusicPrompt(shortened)
+        saveMusicPrompt(fitDaydreamPrompt(text))
         return
       }
       setTexts(previous => ({ ...previous, [last.scene.id]: text! }))
@@ -198,7 +196,7 @@ export function NarrationButton({ onGenerated, projectId, sequenceId, tracks, ti
     job.current=controller
     setProgress('Gerando música…')
     try {
-      const response=await fetch('/api/elevenlabs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'music',prompt,seconds,account:musicAccount}),signal:controller.signal})
+      const response=await fetch('/api/elevenlabs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'music',prompt:provider === 'daydream' ? fitDaydreamPrompt(prompt) : prompt,seconds,account:musicAccount}),signal:controller.signal})
       if(!response.ok)throw Error((await response.json()).error)
       const file=new File([await response.blob()],response.headers.get('Content-Type')?.includes('audio/mp4') ? 'Música instrumental.m4a' : 'Música instrumental.mp3',{type:response.headers.get('Content-Type') || 'audio/mpeg'})
       const asset=await upload.mutateAsync({project_id:projectId,sequenceId,type:'audio',file,signal:controller.signal})
@@ -240,8 +238,8 @@ export function NarrationButton({ onGenerated, projectId, sequenceId, tracks, ti
           <label className="text-sm">Duração em segundos
             <input className={fieldStyle+' block max-w-24 font-mono'} type="number" min={3} max={60} value={seconds || ''} onChange={e=>setSeconds(Number(e.target.value))}/>
           </label>
-          {provider === 'daydream' && <p className={musicTooLong ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}>{Array.from(prompt.trim()).length}/400 caracteres{musicTooLong ? ' · Encurte a descrição para gerar com Daydream.' : ''}</p>}
-          <Button disabled={!!progress||musicTooLong||!prompt.trim()||!Number.isInteger(seconds)||seconds<3||seconds>60} onClick={generateMusic}>{progress||'Gerar e adicionar música'}</Button>
+          {provider === 'daydream' && <p className={musicTooLong ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}>{Array.from(prompt.trim()).length}/400 caracteres{musicTooLong ? ' · A descrição será encurtada automaticamente para o Daydream.' : ''}</p>}
+          <Button disabled={!!progress||!prompt.trim()||!Number.isInteger(seconds)||seconds<3||seconds>60} onClick={generateMusic}>{progress||'Gerar e adicionar música'}</Button>
         </div>
       </DialogContent>
     </Dialog>
