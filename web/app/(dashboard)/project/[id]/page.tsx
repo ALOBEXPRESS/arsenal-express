@@ -70,6 +70,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
       toast.error('Não foi possível concluir a ação. Tente novamente.')
     }
   }
+  const [assemblyEntry, setAssemblyEntry] = useState<{projectId:string; subId:string; restore:(redo:boolean)=>Promise<void>} | null>(null)
   const [openSequenceIds, setOpenSequenceIds] = useState<string[]>([])
   const [tabsProject, setTabsProject] = useState<string | null>(null)
   const [closingEditor, setClosingEditor] = useState(false)
@@ -315,9 +316,12 @@ export default function ProjectPage({ params }: ProjectPageProps) {
       })
       if (!ok) return
     }
+    window.dispatchEvent(new Event('arsenal:assembly-start'))
     const loading = toast.loading('Montando a timeline…')
     try {
+      await flushEditorSaves(id)
       const r = await autoAssemble.mutateAsync({ projectId: id, mode, settings, subId, onStatus: setStatus })
+      setAssemblyEntry({projectId:id, subId:r.subs.length > 1 ? r.subs[0].id : subId, restore:r.restore})
       const durs = r.subs.flatMap((x) => x.durations)
       const lines: string[] = []
       if (r.subs.length > 1) {
@@ -348,6 +352,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
       if (r.subs.length > 1) setActiveSub(r.subs[0].id)
       select(null)
       seek(0)
+      window.dispatchEvent(new Event('arsenal:assembly-applied'))
     } catch (e) {
       console.error('[Auto Assemble]', e)
       toast.error('Falha ao montar as cenas', {
@@ -659,6 +664,8 @@ export default function ProjectPage({ params }: ProjectPageProps) {
           }}><span className="h-1 w-12 rounded bg-muted-foreground/40 group-hover:bg-primary" /></div>
           <div className="flex-shrink-0 border-t border-border" style={{ height: timelineHeight }}>
             <Timeline
+              assemblyEntry={assemblyEntry}
+              consumeAssembly={() => setAssemblyEntry(null)}
               projectId={id}
               scenes={subScenes}
               subId={subId}

@@ -1,5 +1,7 @@
 'use client'
 
+import { revealThumbnail } from '@/lib/editor/recoveredThumbnail'
+import { gsap } from 'gsap'
 import { mergeScenePropertyEdits, type ScenePropertyEdit } from '@/lib/editor/sceneEdits'
 
 import { CaptionButton } from '@/components/editor/CaptionButton'
@@ -65,6 +67,8 @@ interface TimelineProps {
   fps?: number
   onAddScene?: () => void
   onEditScene?: (scene: Scene) => void
+  consumeAssembly: () => void
+  assemblyEntry?: {projectId:string; subId:string; restore:(redo:boolean)=>Promise<void>} | null
   onOpenAssembly?: () => void
   busy: boolean
   status?: string
@@ -232,7 +236,7 @@ function ClipBlock({ item, snapTo = [], pps, active, selected, dragging, onSelec
     <ContextMenu.Root><ContextMenu.Trigger asChild><div
       role="button"
       tabIndex={0}
-      data-clip data-selection-kind="scene" data-selection-id={item.scene.id}
+      data-scene-media={item.scene.video_asset_id || item.scene.image_asset_id || item.scene.id} data-clip data-selection-kind="scene" data-selection-id={item.scene.id}
       aria-label={`Cena ${item.index + 1}: ${name}, ${item.duration.toFixed(1)} segundos`}
       aria-pressed={selected}
       draggable
@@ -277,6 +281,7 @@ function ClipBlock({ item, snapTo = [], pps, active, selected, dragging, onSelec
       {thumb ? (
         <>
           <div
+            ref={el => revealThumbnail(el, media?.id)}
             className="absolute inset-0 bg-left bg-repeat-x"
             style={{ 
               backgroundImage: `url(${thumb})`,
@@ -414,6 +419,7 @@ function ClipBlock({ item, snapTo = [], pps, active, selected, dragging, onSelec
 // ---------------------------------------------------------------------------
 
 interface LaneClipProps {
+  highlightId?: string
   ducking?: { enabled: boolean; analyzing: boolean; toggle: () => void }
   id: string
   start: number
@@ -434,7 +440,17 @@ interface LaneClipProps {
   onCommit: (patch: { start: number; duration: number }) => void
 }
 
-function LaneClip({ id, start, duration, pps, selected, maxDuration, boundaryEnd, snapTo, onSnap, label, meta, tone, thumb, onSelect, onCommit, ducking, selectionKind }: LaneClipProps) {
+function highlightTimelineClip(clip: HTMLElement) {
+      const ring = document.createElement('span')
+      ring.className = 'pointer-events-none absolute inset-0 z-20 rounded-[inherit] border-2 border-white/90'
+      ring.setAttribute('aria-hidden', 'true')
+      clip.appendChild(ring)
+      const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      gsap.to(ring, { opacity: 0, duration: reduced ? 0 : 0.4, delay: reduced ? 0.4 : 0,
+        onComplete: () => ring.remove() })
+}
+
+function LaneClip({ highlightId, id, start, duration, pps, selected, maxDuration, boundaryEnd, snapTo, onSnap, label, meta, tone, thumb, onSelect, onCommit, ducking, selectionKind }: LaneClipProps) {
   const [draft, setDraft] = useState<{ start: number; duration: number } | null>(null)
   const s = draft?.start ?? start
   const d = draft?.duration ?? duration
@@ -499,7 +515,7 @@ function LaneClip({ id, start, duration, pps, selected, maxDuration, boundaryEnd
   const width = Math.max(d * pps, 8)
   const block = (
     <div
-      data-clip data-selection-kind={selectionKind ?? (tone === "audio" ? "audio" : tone === "adjust" ? "adjust" : "overlay")} data-selection-id={id}
+      data-highlight-id={highlightId} data-clip data-selection-kind={selectionKind ?? (tone === "audio" ? "audio" : tone === "adjust" ? "adjust" : "overlay")} data-selection-id={id}
       role="button"
       tabIndex={0}
       aria-pressed={selected}
@@ -618,6 +634,8 @@ export function Timeline({
   fps = 30,
   onAddScene,
   onEditScene,
+  consumeAssembly,
+  assemblyEntry,
   onOpenAssembly,
   busy,
   status,
@@ -672,12 +690,35 @@ export function Timeline({
   const [audioSnapGuide, setAudioSnapGuide] = useState<number | null>(null)
 
   // Undo/Redo history for cuts
-  const [cutHistory, setCutHistory] = useState<Array<{ sceneId: string; beforeDuration: number; afterDuration: number; beforeTrim: number; afterTrim: number; narrationSplit?: { before: NarrationSegment[]; after: NarrationSegment[] }; audioSplit?: { original: AudioClip; parts: [AudioClip, AudioClip] }; split?: { original: Scene; right: Scene; rate: number }; sceneEdit?: { before: Partial<Scene>; after: Partial<Scene> }; sceneEdits?: ScenePropertyEdit[]; crop?: { id: string; before: Partial<OverlayClip>; after: Partial<OverlayClip> }; deletion?: { scene: Scene; index: number; previousId?: string; nextId?: string } }>>([])
+  const [cutHistory, setCutHistory] = useState<Array<{ restoreAssembly?: (redo:boolean)=>Promise<void>; sceneId: string; beforeDuration: number; afterDuration: number; beforeTrim: number; afterTrim: number; narrationSplit?: { before: NarrationSegment[]; after: NarrationSegment[] }; audioSplit?: { original: AudioClip; parts: [AudioClip, AudioClip] }; split?: { original: Scene; right: Scene; rate: number }; sceneEdit?: { before: Partial<Scene>; after: Partial<Scene> }; sceneEdits?: ScenePropertyEdit[]; crop?: { id: string; before: Partial<OverlayClip>; after: Partial<OverlayClip> }; deletion?: { scene: Scene; index: number; previousId?: string; nextId?: string } }>>([])
   const [cutHistoryIndex, setCutHistoryIndex] = useState(-1)
   useEffect(() => {
     setCutHistory([])
     setCutHistoryIndex(-1)
   }, [projectId, subId])
+
+  const consumedAssembly = useRef<typeof assemblyEntry>(null)
+  const restoringAssembly = useRef(false)
+  useEffect(() => {
+    if (!assemblyEntry) { consumedAssembly.current = null; return }
+    if (consumedAssembly.current === assemblyEntry || assemblyEntry.projectId !== projectId || assemblyEntry.subId !== subId) return
+    consumedAssembly.current = assemblyEntry
+    const history = historyRef.current
+    const next = history.history.slice(0, history.index + 1)
+    next.push({ sceneId:'', beforeDuration:0, afterDuration:0, beforeTrim:0, afterTrim:0, restoreAssembly:assemblyEntry.restore })
+    setCutHistory(next)
+    setCutHistoryIndex(next.length - 1)
+    consumeAssembly()
+  }, [consumeAssembly, assemblyEntry, projectId, subId])
+  // Discard the session history after 30 minutes without a history change.
+  useEffect(() => {
+    if (!cutHistory.some(entry => entry.restoreAssembly)) return
+    const timer = window.setTimeout(() => {
+      setCutHistory([])
+      setCutHistoryIndex(-1)
+    }, 30 * 60 * 1000)
+    return () => window.clearTimeout(timer)
+  }, [cutHistory, cutHistoryIndex])
 
   const historyRef = useRef({ history: cutHistory, index: cutHistoryIndex })
   historyRef.current = { history: cutHistory, index: cutHistoryIndex }
@@ -812,6 +853,33 @@ export function Timeline({
     0
   )
 
+  const revealGeneratedClip = (id: string) => {
+    window.setTimeout(() => {
+      const clip = scroller.current?.querySelector<HTMLElement>(`[data-highlight-id="${CSS.escape(id)}"]`)
+      if (!clip) return
+      clip.scrollIntoView({block:'nearest', inline:'nearest', behavior:'instant'})
+      highlightTimelineClip(clip)
+    }, 200)
+  }
+  const previousItems = useRef<{ sequence: string; counts: Map<string, number> } | null>(null)
+  useLayoutEffect(() => {
+    const root = scroller.current
+    if (isLoading || !root) {
+      previousItems.current = null
+      return
+    }
+    const sequence = projectId + ':' + subId
+    const previous = previousItems.current
+    const counts = new Map<string, number>()
+    for (const clip of root.querySelectorAll<HTMLElement>('[data-highlight-id]')) {
+      const id = clip.dataset.highlightId!
+      const count = (counts.get(id) ?? 0) + 1
+      counts.set(id, count)
+      if (previous?.sequence !== sequence || count <= (previous.counts.get(id) ?? 0)) continue
+      highlightTimelineClip(clip)
+    }
+    previousItems.current = { sequence, counts }
+  }, [projectId, subId, isLoading, adjustments, overlays, narrationTrack, regularAudioClips])
   useLayoutEffect(() => {
     const el = scroller.current
     if (!el) return
@@ -1258,6 +1326,43 @@ export function Timeline({
   }, [selectedSceneAtPlayhead, timeline, activeSceneIndex, projectId, scenes, select, patchScene, splitScene, cutHistory, cutHistoryIndex, selection, overlays, tracks, audioClips, narrationTrack])
 
   // Undo last cut
+  // Capture the settled positions before a structural edit. Assembly may replace scene IDs.
+  const motionSnapshot = useRef(new Map<string, { left: number; width: number }[]>())
+  const captureSceneLayout = useCallback(() => {
+    const positions = new Map<string, { left: number; width: number }[]>()
+    for (const el of scroller.current?.querySelectorAll<HTMLElement>('[data-scene-media]') ?? []) {
+      const key = el.dataset.sceneMedia!
+      const group = positions.get(key) ?? []
+      group.push({ left: el.offsetLeft, width: el.offsetWidth })
+      positions.set(key, group)
+    }
+    motionSnapshot.current = positions
+  }, [])
+  const revealSceneLayout = useCallback(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    for (const el of scroller.current?.querySelectorAll<HTMLElement>('[data-scene-media]') ?? []) {
+      const previous = motionSnapshot.current.get(el.dataset.sceneMedia!)?.shift()
+      gsap.fromTo(el, {
+        x: previous ? previous.left - el.offsetLeft : 0,
+        scaleX: previous && el.offsetWidth ? previous.width / el.offsetWidth : 1,
+        opacity: previous ? 0.8 : 0.35, transformOrigin: 'left center',
+      }, { x: 0, scaleX: 1, opacity: 1, duration: 0.2, ease: 'power2.out',
+        overwrite: 'auto', clearProps: 'transform,transformOrigin,opacity' })
+    }
+    motionSnapshot.current.clear()
+  }, [])
+  useEffect(() => {
+    let frame = 0
+    const begin = () => captureSceneLayout()
+    const finish = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(revealSceneLayout) }
+    window.addEventListener('arsenal:assembly-start', begin)
+    window.addEventListener('arsenal:assembly-applied', finish)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener('arsenal:assembly-start', begin)
+      window.removeEventListener('arsenal:assembly-applied', finish)
+    }
+  }, [captureSceneLayout, revealSceneLayout])
   const handleUndo = useCallback(async () => {
     if (splitScene.isPending || undoSplit.isPending || deleteScene.isPending || insertScene.isPending) return
     if (cutHistoryIndex < 0) {
@@ -1265,7 +1370,23 @@ export function Timeline({
       return
     }
 
+    captureSceneLayout()
     const entry = cutHistory[cutHistoryIndex]
+    if (entry.restoreAssembly) {
+      if (restoringAssembly.current) return
+      restoringAssembly.current = true
+      try {
+        captureSceneLayout()
+        await tracks.flush()
+        await patchScene.flush(true)
+        await entry.restoreAssembly(false)
+        setCutHistoryIndex(cutHistoryIndex - 1)
+        select(null)
+        requestAnimationFrame(revealSceneLayout)
+      } catch (error) { toast.error(error instanceof Error ? error.message : 'Falha ao restaurar a montagem.') }
+      finally { restoringAssembly.current = false }
+      return
+    }
     if (entry.narrationSplit) { tracks.replaceNarration(entry.narrationSplit.before); select(null); setCutHistoryIndex(cutHistoryIndex-1); return }
     if (entry.audioSplit) { tracks.replaceAudioParts(entry.audioSplit.parts.map(c => c.id), [entry.audioSplit.original]); select({kind:'audio',id:entry.audioSplit.original.id}); setCutHistoryIndex(cutHistoryIndex - 1); return }
     if (entry.sceneEdits) { for (const edit of entry.sceneEdits) patchScene(edit.id, edit.before); setCutHistoryIndex(cutHistoryIndex - 1); return }
@@ -1293,6 +1414,7 @@ export function Timeline({
           generated_in_flow: saved.generated_in_flow, metadata: saved.metadata,
         } })
         setCutHistoryIndex(cutHistoryIndex - 1)
+        requestAnimationFrame(revealSceneLayout)
         toast.success('Cena restaurada')
       } catch (error) { toast.error('Falha ao restaurar cena', { description: error instanceof Error ? error.message : undefined }) }
       return
@@ -1315,6 +1437,7 @@ export function Timeline({
         await undoSplit.mutateAsync({ projectId, original: entry.split.original, rightId: entry.split.right.id })
         setCutHistoryIndex(cutHistoryIndex - 1)
         select({ kind: 'scene', id: entry.sceneId })
+        requestAnimationFrame(revealSceneLayout)
         toast.success('Divisão desfeita')
       } catch (error) { toast.error('Falha ao desfazer', { description: error instanceof Error ? error.message : undefined }) }
       return
@@ -1332,8 +1455,9 @@ export function Timeline({
     })
 
     setCutHistoryIndex(cutHistoryIndex - 1)
+    requestAnimationFrame(revealSceneLayout)
     toast.success('Corte desfeito', { description: 'Ctrl+Y para refazer' })
-  }, [cutHistory, cutHistoryIndex, scenes, patchScene, undoSplit, splitScene.isPending, projectId, select, insertScene, deleteScene.isPending, tracks])
+  }, [captureSceneLayout, revealSceneLayout, cutHistory, cutHistoryIndex, scenes, patchScene, undoSplit, splitScene.isPending, projectId, select, insertScene, deleteScene.isPending, tracks])
 
   // Redo last undone cut
   const handleRedo = useCallback(async () => {
@@ -1345,6 +1469,21 @@ export function Timeline({
 
     const nextIndex = cutHistoryIndex + 1
     const entry = cutHistory[nextIndex]
+    if (entry.restoreAssembly) {
+      if (restoringAssembly.current) return
+      restoringAssembly.current = true
+      try {
+        captureSceneLayout()
+        await tracks.flush()
+        await patchScene.flush(true)
+        await entry.restoreAssembly(true)
+        setCutHistoryIndex(nextIndex)
+        select(null)
+        requestAnimationFrame(revealSceneLayout)
+      } catch (error) { toast.error(error instanceof Error ? error.message : 'Falha ao restaurar a montagem.') }
+      finally { restoringAssembly.current = false }
+      return
+    }
     if (entry.narrationSplit) { tracks.replaceNarration(entry.narrationSplit.after); select(null); setCutHistoryIndex(nextIndex); return }
     if (entry.audioSplit) { tracks.replaceAudioParts([entry.audioSplit.original.id], entry.audioSplit.parts); select({kind:'audio',id:entry.audioSplit.parts[1].id}); setCutHistoryIndex(nextIndex); return }
     if (entry.sceneEdits) { for (const edit of entry.sceneEdits) patchScene(edit.id, edit.after); setCutHistoryIndex(nextIndex); return }
@@ -1618,7 +1757,7 @@ export function Timeline({
           <Button size="sm" variant={allScenes ? "secondary" : "ghost"} onClick={() => { if (timeline.length) selectAllScenes(timeline[0].scene.id) }} disabled={!timeline.length} title="Selecionar todas as cenas (Ctrl+A)">Selecionar todas</Button>
           {selection?.kind === 'scene' && <Button size="sm" variant="ghost" onClick={() => { const scene = scenes.find(s => s.id === selection.id); if (scene) onEditScene?.(scene) }} aria-label="Editar cena selecionada" title="Editar cena selecionada"><Pencil /> Editar cena</Button>}
           <CaptionButton key={`${projectId}:${subId}`} tracks={tracks} timeline={timeline} />
-          <NarrationButton key={`voice:${projectId}:${subId}`} projectId={projectId} sequenceId={subId} tracks={tracks} timeline={timeline} sequenceDuration={total} />
+          <NarrationButton onGenerated={revealGeneratedClip} key={`voice:${projectId}:${subId}`} projectId={projectId} sequenceId={subId} tracks={tracks} timeline={timeline} sequenceDuration={total} />
           <Button size="sm" onClick={onOpenAssembly} disabled={busy}>
             <Wand2 /> Juntar
           </Button>
@@ -1792,6 +1931,7 @@ export function Timeline({
                     const look = a.look ? LOOK_BY_ID.get(a.look) : undefined
                     return (
                       <LaneClip
+                        highlightId={`adjust:${a.id}`}
                         key={a.id}
                         id={a.id}
                         start={a.start}
@@ -1825,6 +1965,7 @@ export function Timeline({
                   {overlays.filter(o => o.kind === 'text').map((o) => {
                     return (
                       <LaneClip
+                        highlightId={`text:${o.id}`}
                         key={o.id}
                         id={o.id}
                         start={o.start}
@@ -2037,6 +2178,7 @@ export function Timeline({
                       <LaneClip
                         key={i}
                         id={String(i)}
+                        highlightId={`narration:${seg.asset_id}:${seg.scene_id ?? ""}`}
                         selectionKind="narration"
                         start={seg.start}
                         duration={seg.duration}
@@ -2072,6 +2214,7 @@ export function Timeline({
                     const a = assetById.get(c.asset_id)
                     return (
                       <LaneClip
+                        highlightId={`audio:${c.id}`}
                         key={c.id}
                         id={c.id}
                         start={c.start}

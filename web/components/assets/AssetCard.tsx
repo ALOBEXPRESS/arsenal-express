@@ -1,5 +1,6 @@
 'use client'
 
+import { revealThumbnail } from '@/lib/editor/recoveredThumbnail'
 import { useRef, useState } from 'react'
 import { AudioLines, Clapperboard, Image as ImageIcon, Trash2, Mic, Package, Heart, Pin, Music2 } from 'lucide-react'
 import type { Asset } from '@/types/project'
@@ -120,7 +121,7 @@ export function AssetCard({ asset, onDelete, onSelect, onPreview }: AssetCardPro
       <div className="relative aspect-video overflow-hidden bg-surface-0">
         {thumb || (asset.type === 'image' && asset.url) || (asset.type === 'asset' && asset.url && (asset.subtype === 'gif' || asset.subtype === 'sticker-png' || asset.subtype === 'sticker-svg')) ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={thumb || asset.url} alt={asset.filename} className="absolute inset-0 h-full w-full object-cover" />
+          <img ref={el => revealThumbnail(el, asset.id)} src={thumb || asset.url} alt={asset.filename} className="absolute inset-0 h-full w-full object-cover" />
         ) : asset.type === 'audio' ? (
           <div className={cn('absolute inset-0 flex items-center justify-center gap-[3px] px-4',asset.is_narration?'bg-violet-500/20':'bg-emerald-500/20')} aria-hidden>
             {Array.from({ length: 22 }, (_, i) => (

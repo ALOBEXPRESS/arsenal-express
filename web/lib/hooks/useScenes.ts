@@ -319,6 +319,7 @@ export interface AssembledSub {
 }
 
 export interface AutoAssembleResult {
+  restore: (redo: boolean) => Promise<void>
   subs: AssembledSub[]
   totalScenes: number
   pausesFound: number
@@ -802,18 +803,17 @@ export function useAutoAssemble() {
         p_scenes: newScenes,
         p_config_patch: configPatch,
       })
-      if (rpc.missing) {
-        // Fallback (migration 002 not applied yet)
-        const { error: deleteError } = await supabase.from('scenes').delete().eq('project_id', projectId)
-        if (deleteError) throw deleteError
-        if (newScenes.length) {
-          const { error: insertError } = await supabase.from('scenes').insert(newScenes)
-          if (insertError) throw insertError
-        }
-        await patchProjectConfig(projectId, configPatch)
-      }
-
+      if (rpc.missing || !rpc.data) throw Error('A montagem precisa da função replace_scenes no banco.')
+      const before = { scenes: sceneRows || [], config: Object.fromEntries(Object.entries(projectRow?.config || {}).filter(([key]) => key in configPatch)) }
+      const after = { scenes: rpc.data, config: configPatch }
       return {
+        restore: async (redo: boolean) => {
+          const { error } = await supabase.rpc('restore_assembly', {
+            p_project_id: projectId, p_expected: redo ? before : after, p_target: redo ? after : before,
+          })
+          if (error) throw Error(error.message)
+          await Promise.all([['scenes', projectId], ['project', projectId], ['projects']].map(queryKey => queryClient.invalidateQueries({queryKey})))
+        },
         subs: built.map((b) => b.info),
         totalScenes: built.reduce((a, b) => a + b.scenes.length, 0),
         pausesFound,

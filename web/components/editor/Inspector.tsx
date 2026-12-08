@@ -4,7 +4,8 @@ import {SCENE_FILTERS} from '@/lib/sceneFilters'
 
 // Right-hand properties panel (CapCut-style): edits the clip selected on the timeline.
 // Every change shows up in the preview immediately and is exported to CapCut.
-import { useMemo } from 'react'
+import { useMemo, useRef, useLayoutEffect, useState } from 'react'
+import { gsap } from 'gsap'
 import { buildScenePropertyEdits } from '@/lib/editor/sceneEdits'
 import {
   Clapperboard,
@@ -77,14 +78,31 @@ function Header({ icon, eyebrow, title, onDelete }: { icon: React.ReactNode; eye
 }
 
 function Group({ title, children }: { title: string; children: React.ReactNode }) {
+  const [open, setOpen] = useState(title === 'Vídeo')
+  const panel = useRef<HTMLDivElement>(null)
+  const previous = useRef(open)
+  useLayoutEffect(() => {
+    const el = panel.current
+    if (!el) return
+    const target = open ? 'auto' : 0
+    if (previous.current === open || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      gsap.set(el, {height:target})
+    } else {
+      gsap.to(el, {height:target, duration:0.16, ease:'power2.out', overwrite:true})
+    }
+    previous.current = open
+    return () => { gsap.killTweensOf(el) }
+  }, [open])
   return (
-    <details open={title === 'Vídeo'} className="group rounded-xl border border-border bg-surface-1/50">
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-3 py-3 transition-colors hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary [&::-webkit-details-marker]:hidden">
-        <h3 className="eyebrow">{title}</h3>
-        <span aria-hidden="true" className="text-muted-foreground transition-transform group-open:rotate-180">⌄</span>
-      </summary>
-      <div className="space-y-3 border-t border-border px-3 pb-4 pt-3">{children}</div>
-    </details>
+    <section className="rounded-xl border border-border bg-surface-1/50">
+      <h3><button type="button" aria-expanded={open} onClick={()=>setOpen(value=>!value)} className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-3 text-left hover:bg-white/5 focus-visible:ring-2 focus-visible:ring-primary">
+        <span className="eyebrow">{title}</span>
+        <span aria-hidden="true" className={open ? 'rotate-180 transition-transform motion-reduce:transition-none' : 'transition-transform motion-reduce:transition-none'}>⌄</span>
+      </button></h3>
+      <div ref={panel} aria-hidden={!open} className="overflow-hidden" inert={!open}>
+        <div className="space-y-3 border-t border-border px-3 pb-4 pt-3">{children}</div>
+      </div>
+    </section>
   )
 }
 

@@ -1,3 +1,4 @@
+import { markThumbnailReady } from '@/lib/editor/recoveredThumbnail'
 import { isNarrationFilename } from '@/lib/narrationFilename'
 import { generateVideoThumbnail } from '@/lib/media/videoThumbnail'
 import { mediaUrl, downloadMedia, deleteMedia } from '@/lib/storage/media'
@@ -463,6 +464,10 @@ export function useBatchRegenerateThumbnails() {
             continue
           }
 
+          const preview = new Image()
+          preview.src = thumbnail
+          await preview.decode().catch(() => undefined)
+          markThumbnailReady(asset.id)
           // Publish each saved thumbnail immediately to the library and timeline.
           // Merge only the thumbnail so signed URLs, names and concurrent edits stay intact.
           queryClient.setQueriesData<Asset[]>({ queryKey: ['assets'] }, current => current?.map(item =>

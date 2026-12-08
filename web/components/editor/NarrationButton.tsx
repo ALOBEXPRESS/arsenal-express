@@ -12,9 +12,9 @@ import { narrationVoices } from '@/lib/narrationVoices'
 import type { TimedScene } from '@/lib/timeline'
 import type { NarrationSegment } from '@/types/project'
 
-type Props = { projectId: string; sequenceId: string; tracks: Tracks; timeline: TimedScene[]; sequenceDuration: number }
+type Props = { onGenerated: (id: string) => void; projectId: string; sequenceId: string; tracks: Tracks; timeline: TimedScene[]; sequenceDuration: number }
 
-export function NarrationButton({ projectId, sequenceId, tracks, timeline, sequenceDuration }: Props) {
+export function NarrationButton({ onGenerated, projectId, sequenceId, tracks, timeline, sequenceDuration }: Props) {
   const upload = useUploadAsset()
   const [open, setOpen] = useState(false)
   const [account, setAccount] = useState('google')
@@ -152,6 +152,7 @@ export function NarrationButton({ projectId, sequenceId, tracks, timeline, seque
       if (!clips.length) return
       await tracks.saveGeneratedNarration(clips)
       if (!signal.aborted) {
+        onGenerated(`narration:${clips[0].asset_id}:${clips[0].scene_id ?? ''}`)
         toast.success('Narração adicionada à sequência.')
         setOpen(false)
       }
@@ -194,9 +195,11 @@ export function NarrationButton({ projectId, sequenceId, tracks, timeline, seque
       if(!response.ok)throw Error((await response.json()).error)
       const file=new File([await response.blob()],response.headers.get('Content-Type')?.includes('audio/mp4') ? 'Música instrumental.m4a' : 'Música instrumental.mp3',{type:response.headers.get('Content-Type') || 'audio/mpeg'})
       const asset=await upload.mutateAsync({project_id:projectId,sequenceId,type:'audio',file,signal:controller.signal})
-      tracks.addAudio({id:crypto.randomUUID(),asset_id:asset.id,start:0,duration:Math.min(seconds,asset.duration||seconds),volume:0.3,speed:1})
+      const clipId = crypto.randomUUID()
+      tracks.addAudio({id:clipId,asset_id:asset.id,start:0,duration:Math.min(seconds,asset.duration||seconds),volume:0.3,speed:1})
       await tracks.flush()
       setMusicOpen(false)
+      onGenerated(`audio:${clipId}`)
       toast.success('Música adicionada à faixa Áudio.')
     }catch(e){if(!controller.signal.aborted)toast.error(e instanceof Error?e.message:'Falha ao gerar música.')}
     finally{job.current=null;setProgress('')}
