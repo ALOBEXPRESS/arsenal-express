@@ -15,6 +15,7 @@ const emptyValues = (): Record<Provider, string> => ({ openai: '', google: '' })
 const baseProviders = [
   { id: 'openai' as const, title: 'OpenAI · ChatGPT', description: 'Transcrição das falas e geração automática de legendas com Whisper.', url: 'https://platform.openai.com/api-keys' },
   { id: 'elevenlabs' as const, title: 'ElevenLabs', description: 'Vozes para narrar as cenas.', url: 'https://elevenlabs.io/app/settings/api-keys' },
+  { id: 'musicapi' as const, title: 'MusicAPI', description: 'Geração de música instrumental com Producer.', url: 'https://musicapi.ai/dashboard' },
   { id: 'daydream' as const, title: 'Daydream', description: 'Música instrumental. Consulte o limite, o uso e as gerações restantes da sua conta.', url: 'https://app.daydream.live/dashboard/api-keys' },
   { id: 'google' as const, title: 'Google · Gemini e Lyria', description: 'Use sua chave da API Gemini para gerar narração e criar músicas com o Google Lyria.', url: 'https://aistudio.google.com/api-keys' },
 ]
@@ -141,7 +142,7 @@ export default function ApiKeysPage() {
       setDraftAccount(id)
       setAccountName('')
     }}>
-      <select aria-label="Provedor da nova conta" value={accountProvider} onChange={e => setAccountProvider(e.target.value)}><option value="google">Google · Gemini e Lyria</option><option value="elevenlabs">ElevenLabs</option><option value="daydream">Daydream</option></select>
+      <select aria-label="Provedor da nova conta" value={accountProvider} onChange={e => setAccountProvider(e.target.value)}><option value="google">Google · Gemini e Lyria</option><option value="elevenlabs">ElevenLabs</option><option value="daydream">Daydream</option><option value="musicapi">MusicAPI</option></select>
       <input required pattern="[A-Za-z0-9_@.+\-]{1,128}" placeholder="Nome da conta" aria-label="Nome da conta" value={accountName} onChange={e => setAccountName(e.target.value)} />
       <Button type="submit" variant="outline">Adicionar conta</Button>
     </form>
@@ -150,12 +151,12 @@ export default function ApiKeysPage() {
       return <section key={provider.id} className="space-y-4 rounded-xl border border-border bg-surface-1 p-5">
         <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="flex items-center gap-2 font-display text-xl font-semibold"><KeyRound className="h-5 w-5 text-primary" />{provider.title}</h2><span className="rounded-full border border-border px-3 py-1 text-xs text-muted-foreground">{loading ? 'Carregando…' : error ? 'Status indisponível' : saved ? 'Chave configurada' : 'Não configurada'}</span></div>
         <p className="text-sm text-muted-foreground">{provider.description}</p>
-        {saved && /^(elevenlabs|daydream)(:|$)/.test(provider.id) && <div><Button variant="outline" onClick={async()=>{
+        {saved && /^(elevenlabs|daydream|musicapi)(:|$)/.test(provider.id) && <div><Button variant="outline" onClick={async()=>{
           try {
             const r=await fetch('/api/elevenlabs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'usage',account:provider.id})})
             const d=await r.json()
             if(!r.ok)throw Error(d.error)
-            setUsage(old=>({...old,[provider.id]:provider.id.startsWith('daydream') ? d.used+' de '+d.limit+' gerações usadas · '+d.remaining+' restantes' : d.used.toLocaleString('pt-BR')+' de '+d.limit.toLocaleString('pt-BR')+' créditos usados'}))
+            setUsage(old=>({...old,[provider.id]:provider.id.startsWith('musicapi') ? d.remaining+' créditos disponíveis' : provider.id.startsWith('daydream') ? d.used+' de '+d.limit+' gerações usadas · '+d.remaining+' restantes' : d.used.toLocaleString('pt-BR')+' de '+d.limit.toLocaleString('pt-BR')+' créditos usados'}))
           }catch(e){toast.error(e instanceof Error?e.message:'Falha ao consultar créditos.')}
         }}>Consultar créditos</Button> {usage[provider.id]}</div>}
         {saved && <>

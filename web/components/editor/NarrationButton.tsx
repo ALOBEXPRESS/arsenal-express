@@ -12,9 +12,9 @@ import { narrationVoices } from '@/lib/narrationVoices'
 import type { TimedScene } from '@/lib/timeline'
 import type { NarrationSegment } from '@/types/project'
 
-type Props = { projectId: string; sequenceId: string; tracks: Tracks; timeline: TimedScene[] }
+type Props = { projectId: string; sequenceId: string; tracks: Tracks; timeline: TimedScene[]; sequenceDuration: number }
 
-export function NarrationButton({ projectId, sequenceId, tracks, timeline }: Props) {
+export function NarrationButton({ projectId, sequenceId, tracks, timeline, sequenceDuration }: Props) {
   const upload = useUploadAsset()
   const [open, setOpen] = useState(false)
   const [account, setAccount] = useState('google')
@@ -180,6 +180,10 @@ export function NarrationButton({ projectId, sequenceId, tracks, timeline }: Pro
   }
   const [seconds,setSeconds]=useState(60)
   const [musicAccount,setMusicAccount]=useState('elevenlabs')
+  const musicProviders = { elevenlabs: 'ElevenLabs', google: 'Google · Lyria', daydream: 'Daydream', musicapi: 'MusicAPI' }
+  const provider = musicAccount.split(':')[0]
+  const providerAccounts = accounts.filter(id => id.startsWith(provider + ':'))
+  const fieldStyle = 'mt-1.5 w-full min-w-0 rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-primary'
   async function generateMusic(){
     if(job.current)return
     const controller=new AbortController()
@@ -188,7 +192,7 @@ export function NarrationButton({ projectId, sequenceId, tracks, timeline }: Pro
     try {
       const response=await fetch('/api/elevenlabs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'music',prompt,seconds,account:musicAccount}),signal:controller.signal})
       if(!response.ok)throw Error((await response.json()).error)
-      const file=new File([await response.blob()],'Música instrumental.mp3',{type:'audio/mpeg'})
+      const file=new File([await response.blob()],response.headers.get('Content-Type')?.includes('audio/mp4') ? 'Música instrumental.m4a' : 'Música instrumental.mp3',{type:response.headers.get('Content-Type') || 'audio/mpeg'})
       const asset=await upload.mutateAsync({project_id:projectId,sequenceId,type:'audio',file,signal:controller.signal})
       tracks.addAudio({id:crypto.randomUUID(),asset_id:asset.id,start:0,duration:Math.min(seconds,asset.duration||seconds),volume:0.3,speed:1})
       await tracks.flush()
@@ -198,15 +202,36 @@ export function NarrationButton({ projectId, sequenceId, tracks, timeline }: Pro
     finally{job.current=null;setProgress('')}
   }
   return <>
-    <Button size="sm" variant="outline" disabled={!!progress} onClick={()=>{loadAccounts();setError('');setMusicOpen(true)}}>Adicionar música</Button>
+    <Button size="sm" variant="outline" disabled={!!progress} onClick={()=>{loadAccounts();setSeconds(Math.max(3, Math.min(60, Math.ceil(sequenceDuration) || 60)));setError('');setMusicOpen(true)}}>Adicionar música</Button>
     <Dialog open={musicOpen} onOpenChange={value=>{if(!job.current)setMusicOpen(value)}}>
-      <DialogContent><DialogHeader><DialogTitle>Adicionar música</DialogTitle><DialogDescription>Gere uma faixa instrumental com Daydream, ElevenLabs ou Google Lyria.</DialogDescription></DialogHeader>
-        <label>Conta <select value={musicAccount} onChange={e=>setMusicAccount(e.target.value)}>{['elevenlabs','google','daydream',...accounts].map(id=><option key={id} value={id}>{id.replace(/^daydream/,'Daydream').replace(/^google/,'Google · Lyria').replace(/^elevenlabs/,'ElevenLabs').replace(':',' · ')}</option>)}</select></label>
-        <Button variant="outline" disabled={!!progress || !timeline.length} onClick={()=>suggestFinale('music')}>Sugerir música</Button>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
+        <DialogHeader><DialogTitle>Adicionar música</DialogTitle><DialogDescription>Crie uma trilha instrumental para esta sequência.</DialogDescription></DialogHeader>
+        <div className="grid min-w-0 gap-3 sm:grid-cols-[2fr_3fr]">
+          <label className="min-w-0 text-sm">Provedor
+            <select className={fieldStyle} value={provider} onChange={e=>setMusicAccount(e.target.value)}>
+              {Object.entries(musicProviders).map(([id,name])=><option key={id} value={id}>{name}</option>)}
+            </select>
+          </label>
+          <label className="min-w-0 text-sm">Conta
+            <select className={fieldStyle} value={musicAccount} onChange={e=>setMusicAccount(e.target.value)}>
+              <option value={provider}>Padrão</option>
+              {providerAccounts.map(id=><option key={id} value={id}>{id.split(':')[1]}</option>)}
+            </select>
+          </label>
+        </div>
+        <div>
+          <div className="flex items-center justify-between gap-2"><label htmlFor="music-description" className="text-sm">Descrição da música</label>
+            <Button size="sm" variant="outline" disabled={!!progress || !timeline.length} onClick={()=>suggestFinale('music')}>Sugerir música</Button>
+          </div>
+          <textarea id="music-description" className={fieldStyle+' min-h-24 resize-y'} maxLength={2000} value={prompt} onChange={e=>saveMusicPrompt(e.target.value)}/>
+        </div>
         {error && <p role="alert">{error}</p>}
-        <label>Descrição da música<textarea className="block w-full" maxLength={2000} value={prompt} onChange={e=>saveMusicPrompt(e.target.value)}/></label>
-        <label>Duração em segundos <input type="number" min={3} max={60} value={seconds} onChange={e=>setSeconds(Number(e.target.value))}/></label>
-        <Button disabled={!!progress||!prompt.trim()||!Number.isInteger(seconds)||seconds<3||seconds>60} onClick={generateMusic}>{progress||'Gerar e adicionar música'}</Button>
+        <div className="flex flex-wrap items-end justify-between gap-3 border-t border-border pt-4">
+          <label className="text-sm">Duração em segundos
+            <input className={fieldStyle+' block max-w-24 font-mono'} type="number" min={3} max={60} value={seconds || ''} onChange={e=>setSeconds(Number(e.target.value))}/>
+          </label>
+          <Button disabled={!!progress||!prompt.trim()||!Number.isInteger(seconds)||seconds<3||seconds>60} onClick={generateMusic}>{progress||'Gerar e adicionar música'}</Button>
+        </div>
       </DialogContent>
     </Dialog>
     <Button size="sm" variant="outline" disabled={!timeline.length || !!progress} onClick={show}>{progress || 'Gerar narração'}</Button>
@@ -218,7 +243,7 @@ export function NarrationButton({ projectId, sequenceId, tracks, timeline }: Pro
             setAccount(e.target.value)
             setVoice(e.target.value.startsWith('elevenlabs') ? elevenVoices[0].id : narrationVoices[0])
           }}>
-            {['google', 'elevenlabs', ...accounts.filter(id => !id.startsWith('daydream:'))].map(id => <option key={id} value={id}>{id.replace(/^google/, 'Gemini').replace(/^elevenlabs/, 'ElevenLabs').replace(':', ' · ')}</option>)}
+            {['google', 'elevenlabs', ...accounts.filter(id => !id.startsWith('daydream:') && !id.startsWith('musicapi:'))].map(id => <option key={id} value={id}>{id.replace(/^google/, 'Gemini').replace(/^elevenlabs/, 'ElevenLabs').replace(':', ' · ')}</option>)}
           </select>
         </label>
         <label className="grid gap-1 text-sm">Voz
