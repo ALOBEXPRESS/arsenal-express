@@ -2,6 +2,7 @@
 import {sceneFilterCss} from '@/lib/sceneFilters'
 import {sceneEffectsBackground} from '@/lib/sceneEffects'
 
+import { toast } from 'sonner'
 import { isConfirmOpen } from '@/components/ui/confirm'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -9,7 +10,7 @@ import { sceneMixVolume } from '@/lib/narrationMix'
 import { duckingRanges, musicGain } from '@/lib/audio/ducking'
 import type { Scene, Asset, NarrationSegment, OverlayClip, AudioClip, AdjustClip, OutputFormat } from '@/types/project'
 import { barLayout } from '@/lib/sync/barLayout'
-import { Play, Pause, Mic, Clock, Info, ZoomIn, ZoomOut, Maximize2, Eye, EyeOff, Loader2 } from 'lucide-react'
+import { Play, Pause, Mic, Clock, Info, Camera, Repeat2, Square, StepBack, StepForward, SkipBack, SkipForward, Brackets, LogIn, LogOut, Maximize2, Eye, EyeOff, Loader2 } from 'lucide-react'
 import {
   buildTimeline,
   totalDuration,
@@ -162,9 +163,9 @@ export function VideoPreview({
   const [time, setTime] = useState(0)
   const [showTimecode, setShowTimecode] = useState(true)
   const [showDetails, setShowDetails] = useState(true)
-  const [zoomLevel, setZoomLevel] = useState(1) // 1 = fit, >1 = zoomed
+  const [zoomLevel, setZoomLevel] = useState(0) // zero fits the available monitor
 
-  const [previewQuality, setPreviewQuality] = useState<'original' | '360' | '720'>('original')
+  const [previewQuality, setPreviewQuality] = useState<'original' | 'half' | 'quarter' | '360' | '720'>('original')
   const [proxyUrls, setProxyUrls] = useState<Record<string, string>>({})
   const [proxyStatus, setProxyStatus] = useState('')
   useEffect(() => {
@@ -184,7 +185,11 @@ export function VideoPreview({
           try {
             const target = new BufferTarget()
             const output = new Output({ format: new Mp4OutputFormat(), target })
-            const task = await Conversion.init({ input, output, tracks: 'primary', video: { height: Number(previewQuality), codec: 'avc', forceTranscode: true }, showWarnings: false })
+            const track = await input.getPrimaryVideoTrack()
+            const height = previewQuality === 'half' || previewQuality === 'quarter'
+              ? Math.max(2, 2 * Math.round((track?.displayHeight || 1080) / (previewQuality === 'half' ? 4 : 8)))
+              : Number(previewQuality)
+            const task = await Conversion.init({ input, output, tracks: 'primary', video: { height, codec: 'avc', forceTranscode: true }, showWarnings: false })
             conversion = task
             if (!task.isValid || task.discardedTracks.length) throw new Error('Formato de mídia não suportado')
             await task.execute()
@@ -237,6 +242,14 @@ export function VideoPreview({
     return { w: Math.floor(aspect.w * s), h: Math.floor(aspect.h * s) }
   }, [box, aspect])
 
+  const outputWidth = aspect.w > aspect.h ? 1920 : 1080
+  const outputHeight = Math.round(outputWidth * aspect.h / aspect.w)
+  const [marks, setMarks] = useState<{start?:number; end?:number}>({})
+  const [loop, setLoop] = useState(false)
+  const [savingFrame, setSavingFrame] = useState(false)
+  const start = Math.min(marks.start ?? 0, total)
+  const end = Math.min(marks.end ?? total, total)
+  const loopRange = loop && end > start
   const clockRef = useRef(0)
   const playingRef = useRef(false)
   const hostRefs = [useRef<HTMLDivElement>(null), useRef<HTMLDivElement>(null)]
@@ -436,7 +449,9 @@ export function VideoPreview({
           if (Math.abs(err) > 0.08 && Math.abs(err) < 0.5) next += err * 0.05
         }
         clockRef.current = Math.min(total, Math.max(clockRef.current, next))
-        if (clockRef.current >= total) {
+        if (loopRange && clockRef.current >= end) {
+          clockRef.current = start
+        } else if (clockRef.current >= total) {
           playingRef.current = false
           setIsPlaying(false)
         }
@@ -461,7 +476,7 @@ export function VideoPreview({
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [sync, total, primaryNarration, publishTime, timeline, TRANSITION])
+  }, [sync, total, primaryNarration, publishTime, timeline, TRANSITION, loopRange, start, end])
 
   // Pause everything on unmount
   useEffect(() => {
@@ -515,10 +530,49 @@ export function VideoPreview({
       setIsPlaying(false)
       return
     }
-    if (clockRef.current >= total - 0.05) seek(0)
+    if (loopRange && (clockRef.current < start || clockRef.current >= end)) seek(start)
+    else if (clockRef.current >= total) seek(0)
     playingRef.current = true
     setIsPlaying(true)
-  }, [total, seek])
+  }, [total, seek, loopRange, start, end])
+
+  function stop() {
+    playingRef.current = false
+    setIsPlaying(false)
+  }
+  function step(direction: number) {
+    stop()
+    const frame = Math.floor(clockRef.current * 30 + 1e-7)
+    seek((frame + direction) / 30 + 1e-9)
+  }
+  function mark(isStart: boolean) {
+    const t = clockRef.current
+    setMarks(isStart ? {start:t, end:end > t ? marks.end : undefined}
+      : {start:start < t ? marks.start : undefined, end:t})
+  }
+  async function exportFrame() {
+    stop()
+    const t = Math.min(clockRef.current, Math.max(0,total - 0.001))
+    setSavingFrame(true)
+    try {
+      const {createExportPreview} = await import('@/lib/render/mp4')
+      const renderer = createExportPreview()
+      try {
+        const canvas = document.createElement('canvas')
+        await renderer.draw({timeline, duration:total, narration:[], audioClips:[],
+          overlays:[...overlays,...imageOverlays].map(o=>({...o,asset:assets.find(a=>a.id===o.asset_id)}))},
+          canvas,t,outputWidth,outputHeight,new AbortController().signal)
+        const blob = await new Promise<Blob>((resolve,reject)=>canvas.toBlob(b=>b ? resolve(b) : reject(new Error()),'image/png'))
+        const url = URL.createObjectURL(blob)
+        const link = document.createElement('a')
+        link.href = url
+        link.download = 'quadro-' + formatTimecode(t).replaceAll(':','-') + '.png'
+        link.click()
+        window.setTimeout(()=>URL.revokeObjectURL(url),1000)
+      } finally {renderer.dispose()}
+    } catch {toast.error('Não foi possível exportar o quadro atual.')}
+    finally {setSavingFrame(false)}
+  }
 
   // Space bar toggles playback (ignored while typing in inputs / using sliders)
   useEffect(() => {
@@ -526,7 +580,7 @@ export function VideoPreview({
       if (isConfirmOpen() || e.defaultPrevented || (e.target as HTMLElement)?.closest('[role="dialog"], [role="alertdialog"]')) return
       const el = e.target as HTMLElement
       const tag = el?.tagName
-      if (e.code !== 'Space' || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el?.getAttribute?.('role') === 'slider') return
+      if (e.code !== 'Space' || tag === 'BUTTON' || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el?.getAttribute?.('role') === 'slider') return
       if (tag === 'BUTTON') return // let buttons handle their own Space
       e.preventDefault()
       togglePlay()
@@ -617,7 +671,7 @@ export function VideoPreview({
           style={{ 
             width: stage.w, 
             height: stage.h,
-            transform: `translate(-50%, -50%) scale(${zoomLevel})`,
+            transform: `translate(-50%, -50%) scale(${zoomLevel ? zoomLevel * outputWidth / Math.max(1,stage.w) : 1})`,
           }}
           data-stage={`${aspect.w}:${aspect.h}`}
         >
@@ -1046,16 +1100,37 @@ export function VideoPreview({
         </button>
       </div>
 
-      <div className="mt-2 flex items-center justify-end gap-1" role="group" aria-label="Controles do monitor">
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface-1 px-2 py-1.5" role="group" aria-label="Monitor de Programa">
+        <div className="flex items-center gap-1 text-xs">
+          <select aria-label="Zoom do monitor" title="Zoom do monitor" className="rounded bg-surface-2 p-1" value={zoomLevel} onChange={e=>setZoomLevel(Number(e.target.value))}>
+            {[0,.25,.5,1,1.5,2].map(z=><option key={z} value={z}>{z ? z*100+'%' : 'Ajustar'}</option>)}
+          </select>
+          <select aria-label="Resolução de reprodução" title="Resolução de reprodução" className="rounded bg-surface-2 p-1" value={previewQuality} onChange={e=>{setProxyStatus('');setPreviewQuality(e.target.value as typeof previewQuality)}}>
+            <option value="original">Completa</option><option value="half">1/2</option><option value="quarter">1/4</option><option value="360">360p</option><option value="720">720p</option>
+          </select>
+        </div>
+        <div className="flex flex-wrap items-center justify-center gap-0.5">
+          {([
+            ['Marcar entrada',LogIn,()=>mark(true)],['Marcar saída',LogOut,()=>mark(false)],
+            ['Ir para entrada',Brackets,()=>seek(start)],['Voltar um quadro',StepBack,()=>step(-1)],
+            ['Parar',Square,stop],[isPlaying?'Pausar':'Reproduzir',isPlaying?Pause:Play,togglePlay],
+            ['Avançar um quadro',StepForward,()=>step(1)],['Reproduzir em loop',Repeat2,()=>setLoop(v=>!v)],
+            ['Exportar quadro PNG',Camera,exportFrame],
+            ['Próximo corte',SkipForward,()=>seek(timeline.find(v=>v.start>clockRef.current+0.00001)?.start ?? total)],
+            ['Corte anterior',SkipBack,()=>seek([...timeline].reverse().find(v=>v.start<clockRef.current-0.00001)?.start ?? 0)],
+          ] as const).map(([label,Icon,action])=><button key={Icon===Pause ? 'Reproduzir' : label} type="button" title={label} aria-label={label}
+            disabled={Icon===Camera && savingFrame} aria-pressed={Icon===Repeat2 ? loop : undefined}
+            className={cn('grid h-8 w-8 place-items-center rounded text-muted-foreground hover:bg-surface-2 hover:text-foreground focus-visible:outline-primary disabled:opacity-40',
+              (Icon===Play || Icon===Pause || (Icon===Repeat2 && loop)) && 'bg-primary/15 text-primary')}
+            onClick={()=>void action()}><Icon size={16} aria-hidden /></button>)}
+        </div>
+        <div className="flex items-center">
         {onFormatChange && <label className="mr-2 text-xs text-muted-foreground">Proporção <select aria-label="Proporção do projeto" disabled={savingFormat} className="ml-1 rounded bg-surface-2 p-1" value={format} onChange={e => onFormatChange(e.target.value as OutputFormat)}><option value="auto">Original</option><option value="16:9">16:9 · Horizontal</option><option value="9:16">9:16 · Vertical</option><option value="1:1">1:1 · Quadrado</option></select></label>}
-        {proxyStatus && <span className="text-xs text-muted-foreground" role="status">{proxyStatus}</span>}
-        <label className="text-xs text-muted-foreground">Qualidade <select aria-label="Qualidade do preview" className="ml-1 rounded bg-surface-2 p-1" value={previewQuality} onChange={e => { setProxyStatus(''); setPreviewQuality(e.target.value as 'original' | '360' | '720') }}><option value="original">Original</option><option value="360">360p</option><option value="720">720p</option></select></label>
-        <button type="button" aria-label="Diminuir zoom do monitor" title="Diminuir zoom" className="rounded p-1.5 hover:bg-white/10" onClick={() => setZoomLevel((z) => Math.max(0.5, Math.round((z - 0.25) * 100) / 100))}><ZoomOut className="h-4 w-4" /></button>
-        <button type="button" title="Ajustar zoom" className="min-w-12 rounded px-1 text-xs hover:bg-white/10" onClick={() => setZoomLevel(1)}>{zoomLevel === 1 ? 'Ajustar' : `${Math.round(zoomLevel * 100)}%`}</button>
-        <button type="button" aria-label="Aumentar zoom do monitor" title="Aumentar zoom" className="rounded p-1.5 hover:bg-white/10" onClick={() => setZoomLevel((z) => Math.min(3, Math.round((z + 0.25) * 100) / 100))}><ZoomIn className="h-4 w-4" /></button>
         <button type="button" aria-label="Tela cheia" title="Tela cheia" className="rounded p-1.5 hover:bg-white/10" onClick={() => { if (document.fullscreenElement) void document.exitFullscreen(); else void fullscreenRef.current?.requestFullscreen() }}><Maximize2 className="h-4 w-4" /></button>
       </div>
 
+      </div>
+      {proxyStatus && <p role="status" className="text-xs text-muted-foreground">{proxyStatus}</p>}
       {isBuffering && <div role="status" aria-live="polite" className="mt-2 flex items-center justify-center gap-2 text-xs text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Carregando vídeo…</div>}
       {/* Scrubber with scene markers (click or drag) */}
       <div className="mt-3 px-1">
@@ -1092,6 +1167,7 @@ export function VideoPreview({
         >
           {bufferedRanges.map((range, i) => <div key={i} aria-hidden className="absolute h-full rounded-full bg-white/25" style={{ left: `${total ? range.start / total * 100 : 0}%`, width: `${total ? (range.end - range.start) / total * 100 : 0}%` }} />)}
           <div className="absolute h-full rounded-full bg-gradient-to-r from-brand-pink to-brand-orange" style={{ width: `${total ? (time / total) * 100 : 0}%` }} />
+          {(marks.start !== undefined || marks.end !== undefined) && total > 0 && <div aria-hidden className="pointer-events-none absolute inset-y-0 border-x-2 border-brand-cyan bg-brand-cyan/25" style={{left:start/total*100+'%',width:(end-start)/total*100+'%'}} />}
           {timeline.slice(1).map((item) => (
             <div key={item.scene.id} className="absolute top-0 h-full w-px bg-background/80" style={{ left: `${(item.start / total) * 100}%` }} />
           ))}
