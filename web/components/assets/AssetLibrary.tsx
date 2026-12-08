@@ -1,6 +1,7 @@
 'use client'
 
-import { useState, useEffect, useRef } from 'react'
+import { gsap } from 'gsap'
+import { useState, useEffect, useLayoutEffect, useRef } from 'react'
 import { AudioLines, Clapperboard, Image as ImageIcon, Upload, Package, X, Trash2, Search } from 'lucide-react'
 import { useAssets, useUploadAsset, useDeleteAsset, useBatchRegenerateThumbnails } from '@/lib/hooks/useAssets'
 import { AssetCard } from './AssetCard'
@@ -62,6 +63,36 @@ export function AssetLibrary({ dynamicImport, showUpload, setShowUpload, project
   const [activeTab, setActiveTab] = useState<AssetType | 'all'>('all')
   const [previewId, setPreviewId] = useState<string | null>(null)
   const previewAsset = assets?.find((asset) => asset.id === previewId && (asset.type === 'video' || asset.type === 'audio'))
+  const previewPanel = useRef<HTMLDivElement>(null)
+  const libraryGrid = useRef<HTMLDivElement>(null)
+  const previewVisible = Boolean(previewAsset)
+  const visibleId = previewAsset?.id
+  useLayoutEffect(() => {
+    const panel = previewPanel.current
+    if (!previewVisible || !panel || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const animation = gsap.fromTo(panel, { height: 0 }, { height: 'auto', duration: 0.18, ease: 'power2.out', clearProps: 'height' })
+    return () => { animation.kill() }
+  }, [previewVisible])
+  useLayoutEffect(() => {
+    const grid = libraryGrid.current
+    const player = previewPanel.current?.querySelector('video, audio')
+    if (!visibleId || !grid || !player) return
+    const card = grid.querySelector<HTMLElement>(`[data-library-id="${CSS.escape(visibleId)}"]`)
+    const keepVisible = () => {
+      if (!card || !grid.clientHeight) return
+      const bounds = grid.getBoundingClientRect()
+      const rect = card.getBoundingClientRect()
+      if (rect.top < bounds.top) grid.scrollTop += rect.top - bounds.top
+      else if (rect.bottom > bounds.bottom) grid.scrollTop += Math.min(rect.bottom - bounds.bottom, rect.top - bounds.top)
+    }
+    keepVisible()
+    const observer = new ResizeObserver(keepVisible)
+    observer.observe(grid)
+    const animation = matchMedia('(prefers-reduced-motion: reduce)').matches ? null :
+      gsap.fromTo(player, { opacity: 0.4 }, { opacity: 1, duration: 0.15, clearProps: 'opacity' })
+    return () => { observer.disconnect(); animation?.kill() }
+  }, [visibleId])
+
 
   const visibleAssets = (assets || []).filter(a => assetInSequence(a, sequenceId, referencedAssetIds))
   const projectAssets = visibleAssets.filter(a => a.type !== 'asset' && !a.library_user_id && !a.is_favorite)
@@ -69,6 +100,32 @@ export function AssetLibrary({ dynamicImport, showUpload, setShowUpload, project
   const normalizeSearch = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[_-]+/g, ' ')
   const searchTerms = normalizeSearch(search).trim().split(/\s+/).filter(Boolean)
   const filtered = sorted.filter(asset => (activeTab === 'all' || asset.type === activeTab) && searchTerms.every(term => normalizeSearch(asset.filename).includes(term)))
+  const favoriteLayout = useRef<{ id: string; before: boolean; filter: string; positions: Map<HTMLElement, DOMRect> } | null>(null)
+  const filterKey = JSON.stringify([projectId, sequenceId, activeTab, search])
+  function captureFavoriteLayout(asset: Asset) {
+    const grid = libraryGrid.current
+    if (!grid || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const positions = new Map<HTMLElement, DOMRect>()
+    for (const card of grid.querySelectorAll<HTMLElement>('[data-library-id]')) {
+      positions.set(card, card.getBoundingClientRect())
+    }
+    favoriteLayout.current = {id: asset.id, before: !!asset.is_favorite, filter: filterKey, positions}
+  }
+  useLayoutEffect(() => {
+    const snapshot = favoriteLayout.current
+    if (!snapshot) return
+    favoriteLayout.current = null
+    if (snapshot.filter !== filterKey || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const updated = assets?.find(asset => asset.id === snapshot.id)
+    if (updated && !!updated.is_favorite === snapshot.before) return
+    for (const [card, previous] of snapshot.positions) {
+      if (!card.isConnected) continue
+      const next = card.getBoundingClientRect()
+      const x = previous.left - next.left
+      const y = previous.top - next.top
+      if (x || y) gsap.fromTo(card, {x, y}, {x:0, y:0, duration:0.18, ease:'power2.out', overwrite:'auto', clearProps:'transform'})
+    }
+  }, [assets, filterKey])
   const count = (t: AssetType) => sorted.filter((a) => a.type === t).length
 
   const tabs: { id: AssetType | 'all'; label: string; n: number }[] = [
@@ -246,7 +303,7 @@ export function AssetLibrary({ dynamicImport, showUpload, setShowUpload, project
       </Dialog>
 
       {previewAsset && (
-        <section className="shrink-0 border-b border-border bg-surface-1 p-3" aria-label="Prévia da mídia">
+        <div ref={previewPanel} className="shrink-0 overflow-hidden"><section className="shrink-0 border-b border-border bg-surface-1 p-3" aria-label="Prévia da mídia">
           <div className="mb-2 flex items-center gap-2">
             <div className="min-w-0 flex-1">
               <p className="eyebrow">Prévia da mídia</p>
@@ -254,13 +311,13 @@ export function AssetLibrary({ dynamicImport, showUpload, setShowUpload, project
             </div>
             <button type="button" onClick={() => setPreviewId(null)} className="rounded p-1 text-muted-foreground hover:bg-white/10 hover:text-foreground" aria-label="Fechar prévia da mídia"><X className="h-4 w-4" /></button>
           </div>
-          {previewAsset.type === 'audio' ? <audio key={previewAsset.id} src={previewAsset.url} controls autoPlay preload="metadata" className="w-full" aria-label={`Prévia de ${previewAsset.filename}`} /> : <video key={previewAsset.id} src={previewAsset.url} controls autoPlay playsInline preload="metadata" className="max-h-48 w-full rounded-md bg-black" aria-label={`Prévia de ${previewAsset.filename}`}>
+          {previewAsset.type === 'audio' ? <audio key={previewAsset.id} src={previewAsset.url} controls autoPlay preload="metadata" className="w-full" aria-label={`Prévia de ${previewAsset.filename}`} /> : <video key={previewAsset.id} src={previewAsset.url} controls autoPlay playsInline preload="metadata" className="h-48 w-full rounded-md bg-black object-contain" aria-label={`Prévia de ${previewAsset.filename}`}>
             Seu navegador não consegue reproduzir este vídeo.
           </video>}
-        </section>
+        </section></div>
       )}
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-3">
+      <div ref={libraryGrid} className="min-h-0 flex-1 overflow-y-auto p-3">
         {isLoading ? (
           <div className="grid grid-cols-2 gap-2">
             {[...Array(6)].map((_, i) => (
@@ -276,9 +333,9 @@ export function AssetLibrary({ dynamicImport, showUpload, setShowUpload, project
         ) : (
           <div className="grid grid-cols-2 gap-2">
             {filtered.map((asset) => (
-              <div key={asset.id} className={cn('relative rounded-lg', selected.includes(asset.id) && 'ring-2 ring-brand-cyan')} onClickCapture={e => { if (selectionMode && !(e.target instanceof HTMLInputElement)) { e.preventDefault(); e.stopPropagation(); toggle(asset.id) } }}>
+              <div key={asset.id} data-library-id={asset.id} className={cn('relative rounded-lg', selected.includes(asset.id) && 'ring-2 ring-brand-cyan')} onClickCapture={e => { if (selectionMode && !(e.target instanceof HTMLInputElement)) { e.preventDefault(); e.stopPropagation(); toggle(asset.id) } }}>
               {selectionMode && <input type="checkbox" aria-label={`Selecionar ${asset.filename}`} checked={selected.includes(asset.id)} onClick={e => e.stopPropagation()} onChange={() => toggle(asset.id)} className="absolute right-2 top-10 z-20 h-4 w-4 accent-primary" />}
-              <AssetCard asset={asset} onPreview={(a) => setPreviewId(a.id)} onDelete={(a) => { if (a.id === previewId) setPreviewId(null); deleteAsset.mutate(a) }} onSelect={(a) => { if (a.type === 'video') setPreviewId(a.id); onSelectAsset?.(a) }} />
+              <AssetCard asset={asset} onFavoriteStart={() => captureFavoriteLayout(asset)} onPreview={(a) => setPreviewId(a.id)} onDelete={(a) => { if (a.id === previewId) setPreviewId(null); deleteAsset.mutate(a) }} onSelect={(a) => { if (a.type === 'video') setPreviewId(a.id); onSelectAsset?.(a) }} />
               </div>
             ))}
           </div>

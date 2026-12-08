@@ -1,5 +1,6 @@
 'use client'
 
+import { markArrival } from '@/lib/editor/arrivalMotion'
 import { use, useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -681,7 +682,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                 seek(0)
                 toast.success(`${sp.name} criado`, { description: 'Arraste a narração e os clipes dele pra timeline.' })
               }}
-              onDuplicateSub={async (sid) => { try { const copy = await tracks.duplicateSubproject(sid); setActiveSub(copy.id); seek(0); toast.success(`${copy.name} criada`) } catch (error) { toast.error(error instanceof Error ? error.message : 'Falha ao duplicar sequência') } }}
+              onDuplicateSub={async (sid) => { try { const copy = await tracks.duplicateSubproject(sid); markArrival('tab', copy.id); setActiveSub(copy.id); seek(0); toast.success(`${copy.name} criada`) } catch (error) { toast.error(error instanceof Error ? error.message : 'Falha ao duplicar sequência') } }}
               onRenameSub={tracks.renameSubproject}
               onCloseSub={closeSequenceTab}
               assets={assets || []}

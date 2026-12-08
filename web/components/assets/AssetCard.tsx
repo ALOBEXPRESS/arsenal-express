@@ -1,5 +1,6 @@
 'use client'
 
+import { animateArrival } from '@/lib/editor/arrivalMotion'
 import { revealThumbnail } from '@/lib/editor/recoveredThumbnail'
 import { useRef, useState } from 'react'
 import { AudioLines, Clapperboard, Image as ImageIcon, Trash2, Mic, Package, Heart, Pin, Music2 } from 'lucide-react'
@@ -13,6 +14,7 @@ import { cn } from '@/lib/utils'
 
 interface AssetCardProps {
   asset: Asset
+  onFavoriteStart?: () => void
   onDelete?: (asset: Asset) => void
   onPreview?: (asset: Asset) => void
   onSelect?: (asset: Asset) => void
@@ -20,7 +22,7 @@ interface AssetCardProps {
 
 const ICONS = { video: Clapperboard, audio: AudioLines, image: ImageIcon, asset: Package }
 
-export function AssetCard({ asset, onDelete, onSelect, onPreview }: AssetCardProps) {
+export function AssetCard({ asset, onDelete, onSelect, onPreview, onFavoriteStart }: AssetCardProps) {
   const confirmingDelete = useRef(false)
   const videoRef = useRef<HTMLVideoElement>(null)
   const [isUpdating, setIsUpdating] = useState(false)
@@ -33,6 +35,7 @@ export function AssetCard({ asset, onDelete, onSelect, onPreview }: AssetCardPro
     e.stopPropagation()
     if (isUpdating) return
     
+    onFavoriteStart?.()
     setIsUpdating(true)
     try {
       await updateAsset.mutateAsync(
@@ -82,7 +85,7 @@ export function AssetCard({ asset, onDelete, onSelect, onPreview }: AssetCardPro
   }
 
   return (
-    <div
+    <div ref={node => animateArrival(node, 'asset', asset.id)}
       draggable
       role="button"
       tabIndex={0}

@@ -139,6 +139,8 @@ export default function ApiKeysPage() {
       event.preventDefault()
       const id = accountProvider + ':' + accountName.trim()
       if (keys.some(k => k.provider === id)) { toast.error('Esta conta já existe.'); return }
+      const group = document.getElementById('service-' + accountProvider) as HTMLDetailsElement | null
+      if (group) group.open = true
       setDraftAccount(id)
       setAccountName('')
     }}>
@@ -146,10 +148,14 @@ export default function ApiKeysPage() {
       <input required pattern="[A-Za-z0-9_@.+\-]{1,128}" placeholder="Nome da conta" aria-label="Nome da conta" value={accountName} onChange={e => setAccountName(e.target.value)} />
       <Button type="submit" variant="outline">Adicionar conta</Button>
     </form>
-    {providers.map(provider => {
+    {baseProviders.map(service => (
+      <details key={service.id} id={'service-' + service.id} className="rounded-xl border border-border bg-surface-1">
+        <summary className="cursor-pointer rounded-xl px-5 py-4 font-display text-lg font-semibold focus-visible:outline-primary">{service.title}</summary>
+        <div className="divide-y divide-border border-t border-border">
+        {providers.filter(provider => provider.id.split(':')[0] === service.id).map(provider => {
       const saved = keys.find(key => key.provider === provider.id)
-      return <section key={provider.id} className="space-y-4 rounded-xl border border-border bg-surface-1 p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="flex items-center gap-2 font-display text-xl font-semibold"><KeyRound className="h-5 w-5 text-primary" />{provider.title}</h2><span className="rounded-full border border-border px-3 py-1 text-xs text-muted-foreground">{loading ? 'Carregando…' : error ? 'Status indisponível' : saved ? 'Chave configurada' : 'Não configurada'}</span></div>
+      return <section key={provider.id} className="space-y-4 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="flex items-center gap-2 font-display text-xl font-semibold"><KeyRound className="h-5 w-5 text-primary" />{provider.id.split(':')[1] || 'Conta padrão'}</h2><span className="rounded-full border border-border px-3 py-1 text-xs text-muted-foreground">{loading ? 'Carregando…' : error ? 'Status indisponível' : saved ? 'Chave configurada' : 'Não configurada'}</span></div>
         <p className="text-sm text-muted-foreground">{provider.description}</p>
         {saved && /^(elevenlabs|daydream|musicapi)(:|$)/.test(provider.id) && <div><Button variant="outline" onClick={async()=>{
           try {
@@ -176,7 +182,10 @@ export default function ApiKeysPage() {
         </form>}
         <div className="flex flex-wrap items-center gap-3">{saved?.source === 'personal' && <Button type="button" variant="ghost" disabled={busy !== null || !!error} onClick={() => void save(provider.id, true)}>Remover chave pessoal</Button>}<a className="text-sm text-primary underline underline-offset-4" href={provider.url} target="_blank" rel="noopener noreferrer">Obter chave no provedor</a></div>
       </section>
-    })}
+        })}
+        </div>
+      </details>
+    ))}
     <p className="rounded-lg border border-border p-4 text-sm text-muted-foreground">Uma chave pessoal tem prioridade sobre a chave do servidor. Para revelar uma chave, confirme a senha da sua conta. Ela volta a ficar oculta após um minuto ou ao sair desta aba.</p>
     <Dialog open={challenge !== null} onOpenChange={open => { if (!open) closeChallenge() }}>
       <DialogContent className="max-w-sm">

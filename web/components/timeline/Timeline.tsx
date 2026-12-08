@@ -1,5 +1,6 @@
 'use client'
 
+import { animateArrival } from '@/lib/editor/arrivalMotion'
 import { revealThumbnail } from '@/lib/editor/recoveredThumbnail'
 import { gsap } from 'gsap'
 import { mergeScenePropertyEdits, type ScenePropertyEdit } from '@/lib/editor/sceneEdits'
@@ -438,6 +439,19 @@ interface LaneClipProps {
   thumb?: string
   onSelect: () => void
   onCommit: (patch: { start: number; duration: number }) => void
+}
+
+function flashSceneEdge(clip: HTMLElement, edge: 'left' | 'right' | 'range', delay = 0) {
+  const mark = document.createElement('span')
+  mark.setAttribute('aria-hidden', 'true')
+  const position = edge === 'range' ? 'inset-0 border-2 border-primary rounded-[inherit]' :
+    edge === 'left' ? 'inset-y-0 left-0 w-1 bg-white' : 'inset-y-0 right-0 w-1 bg-white'
+  mark.className = 'absolute z-20 pointer-events-none ' + position
+  clip.appendChild(mark)
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  gsap.fromTo(mark, {opacity: 0}, {opacity: 1, delay: reduced ? 0 : delay, duration: reduced ? 0 : 0.04,
+    onComplete: () => { gsap.to(mark, {opacity: 0, duration: reduced ? 0 : 0.16,
+      delay: reduced ? 0.2 : 0, onComplete: () => mark.remove()}) }})
 }
 
 function highlightTimelineClip(clip: HTMLElement) {
@@ -894,16 +908,42 @@ export function Timeline({
   const baseTrackHeight = 480 + (narrationLanes.length - 1) * 36
   const fitTrackScale = Math.max(0.05, (viewportHeight - 30) / (baseTrackHeight - 28))
   const laneScale = Math.max(0.75, trackScale ?? Math.min(1, fitTrackScale))
-  const resizeTracks = (factor: number) => setTrackScale(Math.max(0.75, Math.min(3, laneScale * factor)))
-  const fitAllTracks = () => {
-    setPps(null)
-    setTrackScale(null)
-    if (scroller.current) { scroller.current.scrollTop = 0; scroller.current.scrollLeft = 0 }
-  }
   const scale = pps ?? fitPps
+  const fitMotion = useRef<gsap.core.Tween | null>(null)
+  const stopFit = useCallback(() => {
+    fitMotion.current?.kill()
+    fitMotion.current = null
+  }, [])
+  useLayoutEffect(() => stopFit, [projectId, activeSub, stopFit])
+  const resizeTracks = (factor: number) => {
+    stopFit()
+    setTrackScale(Math.max(0.75, Math.min(3, laneScale * factor)))
+  }
+  const fitAllTracks = () => {
+    stopFit()
+    const el = scroller.current
+    const finish = () => {
+      setPps(null)
+      setTrackScale(null)
+      if (el) el.scrollTo(0, 0)
+      fitMotion.current = null
+    }
+    if (!el || matchMedia('(prefers-reduced-motion: reduce)').matches) { finish(); return }
+    const frame = {pps:scale, height:laneScale, left:el.scrollLeft, top:el.scrollTop}
+    fitMotion.current = gsap.to(frame, {
+      pps:fitPps, height:Math.max(0.75, Math.min(1, fitTrackScale)), left:0, top:0,
+      duration:0.22, ease:'power2.out',
+      onUpdate: () => {
+        setPps(frame.pps)
+        setTrackScale(frame.height)
+        el.scrollTo(frame.left, frame.top)
+      },
+      onComplete:finish,
+    })
+  }
   const contentWidth = pps === null ? viewport + 24 : Math.max(viewport + 24, (total + 10) * scale + 40)
   const step = rulerStep(scale)
-  const zoom = (factor: number) => setPps(Math.min(MAX_PPS, Math.max(MIN_PPS, scale * factor)))
+  const zoom = (factor: number) => { stopFit(); setPps(Math.min(MAX_PPS, Math.max(MIN_PPS, scale * factor))) }
 
   const timeAt = useCallback(
     (clientX: number) => {
@@ -1317,6 +1357,12 @@ export function Timeline({
       nextHistory.push({ sceneId: scene.id, beforeDuration: timedScene.duration, afterDuration: splitPoint, beforeTrim: timedScene.trim, afterTrim: timedScene.trim, split: { original: scene, right, rate: timedScene.rate } })
       setCutHistory(nextHistory)
       setCutHistoryIndex(nextHistory.length - 1)
+      requestAnimationFrame(() => {
+        for (const node of scroller.current?.querySelectorAll<HTMLElement>('[data-scene-media]') ?? []) {
+          if (node.dataset.selectionId === scene.id) flashSceneEdge(node, 'right')
+          if (node.dataset.selectionId === right.id) flashSceneEdge(node, 'left')
+        }
+      })
       toast.success('Cena dividida', { description: 'As duas partes foram mantidas. Selecione a fatia que deseja excluir.' })
       select({ kind: 'scene', id: right.id })
     } catch (err) {
@@ -1664,7 +1710,7 @@ export function Timeline({
                 active ? total : 0
               )
               return (
-                <ContextMenu.Root key={sp.id}><ContextMenu.Trigger asChild><div className="group/tab relative flex shrink-0 items-center">
+                <ContextMenu.Root key={sp.id}><ContextMenu.Trigger asChild><div ref={node => animateArrival(node, 'tab', sp.id)} className="group/tab relative flex shrink-0 items-center">
                   {renaming === sp.id ? (
                     <input
                       autoFocus
@@ -1741,7 +1787,7 @@ export function Timeline({
             <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => zoom(1 / 1.5)} aria-label="Diminuir zoom">
               <ZoomOut />
             </Button>
-            <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setPps(null)} aria-label="Ajustar à largura">
+            <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => { stopFit(); setPps(null) }} aria-label="Ajustar à largura">
               <Maximize2 />
             </Button>
             <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => zoom(1.5)} aria-label="Aumentar zoom">
@@ -1859,6 +1905,12 @@ export function Timeline({
                     const items = timeline.slice(Math.min(anchor, end), Math.max(anchor, end) + 1)
                       .map(t => ({ kind: 'scene' as const, id: t.scene.id }))
                     useSelection.setState({ selection: { kind: 'scene', id: timeline[anchor].scene.id }, selectedItems: items, allScenes: false })
+                    const ordered = anchor <= end ? items : [...items].reverse()
+                    const order = new Map(ordered.map((item, index) => [item.id, index]))
+                    for (const node of scroller.current?.querySelectorAll<HTMLElement>('[data-scene-media]') ?? []) {
+                      const index = order.get(node.dataset.selectionId ?? '')
+                      if (index !== undefined) flashSceneEdge(node, 'range', 0.16 * index / Math.max(1, ordered.length - 1))
+                    }
                     if (anchor === end) onSeek?.(timeline[end].start)
                     return
                   }

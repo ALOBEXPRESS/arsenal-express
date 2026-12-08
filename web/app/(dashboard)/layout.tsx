@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import Link from "next/link";
-import { LogOut } from "lucide-react";
+import { CalendarClock, LogOut } from "lucide-react";
 import { SettingsMenu } from "@/components/SettingsMenu";
 import { Logo } from "@/components/brand/Logo";
 
@@ -32,17 +32,18 @@ export default async function DashboardLayout({
   return (
     <div className="flex min-h-screen flex-col bg-surface-0">
       <header className="border-b border-border bg-surface-1/80 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-3">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-6 py-3">
           <Link href="/dashboard" aria-label="Arsenal Express — dashboard">
             <Logo />
           </Link>
           <div className="flex flex-wrap items-center justify-end gap-2">
-            <SettingsMenu isAdmin={!!systemAccess?.isAdmin} />
-            <Link href="/tiktok" className="rounded-md px-3 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground">
-              TikTok
+            <Link href="/tiktok" className="inline-flex items-center gap-2 whitespace-nowrap rounded-md border border-cyan-400/40 bg-cyan-400/10 px-3 py-2 text-sm font-semibold text-cyan-300 transition-colors hover:bg-cyan-400/20 focus-visible:outline-cyan-300">
+              <CalendarClock className="h-4 w-4" aria-hidden />
+              TikTok Scheduler
             </Link>
 
             <span className="hidden font-mono text-xs text-muted-foreground sm:inline">{user.email}</span>
+            <SettingsMenu isAdmin={!!systemAccess?.isAdmin} />
             <form action={handleSignOut}>
               <button
                 type="submit"

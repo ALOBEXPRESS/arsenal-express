@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { gsap } from 'gsap'
 import { Apple, Monitor, FolderDown, FileArchive, Copy, FileSpreadsheet, Loader2, Check, TriangleAlert, Rocket } from 'lucide-react'
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/sheet'
 import { Button } from '@/components/ui/button'
@@ -69,6 +70,29 @@ export function CapCutExportSheet({
   const [launchedByBridge, setLaunchedByBridge] = useState(false)
   const [canDirect, setCanDirect] = useState(false)
   const bridge = useBridge(open)
+  const successPanel = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const panel = successPanel.current
+    if (!open || !result || !panel || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const animation = gsap.fromTo(panel, { opacity: 0, y: 5 }, {
+      opacity: 1, y: 0, duration: 0.2, ease: 'power2.out', clearProps: 'opacity,transform',
+    })
+    return () => { animation.revert() }
+  }, [open, result])
+
+  const progressBar = useRef<HTMLDivElement>(null)
+  const fraction = progress?.total ? Math.min(1, Math.max(0, progress.done / progress.total)) : 0
+
+  useLayoutEffect(() => {
+    const bar = progressBar.current
+    if (!bar || !open || !busy) return
+    const tween = gsap.to(bar, {
+      scaleX: fraction,
+      duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 0.2,
+      ease: 'power1.out',
+    })
+    return () => { tween.kill() }
+  }, [open, busy, fraction, !!progress])
 
   useEffect(() => {
     setCanDirect(supportsDirectSave())
@@ -298,13 +322,18 @@ export function CapCutExportSheet({
               </div>
               <div className="h-1.5 overflow-hidden rounded-full bg-surface-3">
                 <div
-                  className="h-full bg-gradient-to-r from-brand-pink to-brand-orange transition-[width] duration-300"
-                  style={{ width: `${progress.total ? (progress.done / progress.total) * 100 : 0}%` }}
+                  ref={progressBar}
+                  className="h-full origin-left bg-gradient-to-r from-brand-pink to-brand-orange"
+                  style={{ transform: 'scaleX(0)' }}
                 />
               </div>
             </div>
           )}
-          {result && <OpenInCapCut name={safeProjectName(name)} message={result} system={system} launched={launchedByBridge} />}
+          {result && (
+            <div ref={successPanel}>
+              <OpenInCapCut name={safeProjectName(name)} message={result} system={system} launched={launchedByBridge} />
+            </div>
+          )}
           {error && (
             <p className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-[13px] text-destructive" role="alert">
               {error}

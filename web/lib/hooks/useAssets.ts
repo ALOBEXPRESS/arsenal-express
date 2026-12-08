@@ -1,3 +1,4 @@
+import { markArrival } from '@/lib/editor/arrivalMotion'
 import { markThumbnailReady } from '@/lib/editor/recoveredThumbnail'
 import { isNarrationFilename } from '@/lib/narrationFilename'
 import { generateVideoThumbnail } from '@/lib/media/videoThumbnail'
@@ -154,6 +155,7 @@ export function useUploadAsset() {
       return asset as Asset
     },
     onSuccess: (data) => {
+      markArrival('asset', data.id)
       queryClient.invalidateQueries({ queryKey: ['assets'] })
     },
   })
