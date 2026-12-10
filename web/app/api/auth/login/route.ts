@@ -4,7 +4,14 @@ import { createClient } from '@/lib/supabase/server'
 
 export async function POST(request: Request) {
   const origin = request.headers.get('origin')
-  if (origin && origin !== new URL(request.url).origin) return NextResponse.json({ error: 'Origem inválida.' }, { status: 403 })
+  // The SSR proxy can expose an internal URL while the browser uses the public domain.
+  const allowedOrigins = new Set([
+    new URL(request.url).origin,
+    'https://arsenalexpress.app',
+    'https://www.arsenalexpress.app',
+    'https://arsenal-express-5il.appwrite.network',
+  ])
+  if (origin && !allowedOrigins.has(origin)) return NextResponse.json({ error: 'Origem inválida.' }, { status: 403 })
   const input = z.object({ email: z.string().trim().email().max(254), password: z.string().min(1).max(1024) }).safeParse(await request.json().catch(() => null))
   if (!input.success) return NextResponse.json({ error: 'Informe e-mail e senha válidos.' }, { status: 400 })
   const supabase = await createClient()
