@@ -6,6 +6,7 @@ import { client, signR2Read, signR2Upload, deleteR2Object } from '@/lib/storage/
 const fileId = z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/)
 const command = z.discriminatedUnion('action', [
   z.object({ action: z.literal('load') }),
+  z.object({ action: z.literal('tiktokProfile'), id: z.string().regex(/^[a-z0-9_.]{1,40}$/i) }),
   z.object({ action: z.literal('facebookProfile'), id: z.string().regex(/^[a-z0-9.]{1,100}$/i) }),
   z.object({ action: z.literal('save'), version: z.string().nullable(), data: z.object({
     creators: z.array(z.record(z.unknown())),
@@ -25,6 +26,28 @@ export async function POST(request: Request) {
   const parsed = command.safeParse(await request.json().catch(() => null))
   if (!parsed.success) return new Response(null, { status: 400 })
   const input = parsed.data
+  if (input.action === 'tiktokProfile') {
+    try {
+      const response = await fetch('https://www.tiktok.com/@' + encodeURIComponent(input.id), {
+        redirect: 'error', signal: AbortSignal.timeout(6000), cache: 'no-store',
+      })
+      if (!response.ok) return Response.json({})
+      const html = await response.text()
+      const embedded = html.match(/<script\b[^>]*\bid=["']__UNIVERSAL_DATA_FOR_REHYDRATION__["'][^>]*>([\s\S]*?)<\/script>/i)
+      const detail = embedded && JSON.parse(embedded[1]).__DEFAULT_SCOPE__?.['webapp.user-detail']?.userInfo
+      if (detail?.user?.uniqueId?.toLowerCase() !== input.id.toLowerCase()) return Response.json({})
+      const stats = detail.statsV2 || detail.stats
+      return Response.json({
+        displayName: detail.user.nickname,
+        bio: detail.user.signature,
+        followers: stats?.followerCount,
+        following: stats?.followingCount,
+        likes: stats?.heartCount ?? stats?.heart,
+      })
+    } catch {
+      return Response.json({})
+    }
+  }
   if (input.action === 'facebookProfile') {
     const url = new URL('https://www.facebook.com')
     if (/^\d+$/.test(input.id)) {

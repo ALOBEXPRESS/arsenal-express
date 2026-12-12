@@ -534,6 +534,17 @@ const looksLikeVideo = (f) => (f.type || '').startsWith('video/') || /\.(mp4|m4v
 
 /* ---------------- Persistência de criadores e vídeos ---------------- */
 /** Salva o criador. Só insere novo com { create: true } — evita "ressuscitar" criador excluído. */
+async function readTikTokProfile(username) {
+  const profile = await panelRequest('tiktokProfile', { id: username });
+  return {
+    displayName: profile.displayName || '',
+    bio: profile.bio || '',
+    followers: parseCount(profile.followers),
+    following: parseCount(profile.following),
+    likes: parseCount(profile.likes),
+  };
+}
+
 async function fillFacebookProfile(c) {
   if (c.platform !== 'facebook') return false;
   const profile = await panelRequest('facebookProfile', { id: c.username });
@@ -1253,6 +1264,12 @@ function drawerInfo(c) {
       <label class="field"><span class="label">Contato (WhatsApp / e-mail)</span><input class="input" data-field="contact" value="${esc(c.contact)}" placeholder="—" autocomplete="off"></label>
       <div class="field span-2"><span class="label">Nichos</span><div class="input chips-host" id="niches-input"></div></div>
       <label class="field"><span class="label">Seguidores</span><input class="input" data-field="followers" data-count value="${c.followers != null ? esc(fmtCount(c.followers)) : ''}" placeholder="Ex.: 12,5 mil" autocomplete="off" inputmode="decimal"></label>
+      ${c.platform === 'tiktok' ? `
+        <label class="field"><span class="label">Seguindo</span><input class="input" data-field="following" data-count value="${esc(c.following ?? '')}"></label>
+        <label class="field"><span class="label">Curtidas</span><input class="input" data-field="likes" data-count value="${esc(c.likes ?? '')}"></label>
+        <label class="field span-2"><span class="label">Bio</span><textarea class="input textarea" data-field="bio">${esc(c.bio || '')}</textarea></label>
+        <button type="button" class="btn btn-ghost" data-action="refresh-tiktok">Buscar dados públicos do TikTok</button>
+      ` : ''}
       ${c.platform === 'facebook' ? `
         <label class="field"><span class="label">Seguindo</span><input class="input" data-field="following" data-count value="${esc(c.following ?? '')}" inputmode="decimal"></label>
         <label class="field"><span class="label">Categoria</span><input class="input" data-field="category" value="${esc(c.category || '')}"></label>
@@ -1550,12 +1567,16 @@ function openAddModal(prefill = '') {
     }
     const key = handleKey(e.platform, e.username);
     const dup = S.creators.find((c) => c.handleKey === key);
+    const details = st.tiktokProfile?.username === e.username && e.platform === 'tiktok' ? st.tiktokProfile.data : null;
     const fake = { id: 'preview', platform: e.platform, username: e.username, handleKey: key, avatarMode: 'unavatar', displayName: '' };
     prev.innerHTML = `
       <div class="preview-card ${dup ? 'is-dup' : ''}">
         ${avatarHTML(dup || fake, 'avatar-xl')}
         <div class="grow">
+          ${details?.displayName ? `<b>${esc(details.displayName)}</b>` : ''}
           <b class="pv-handle">@${esc(e.username)}</b>
+          ${details ? `<p class="muted small">${[[details.followers, 'seguidores'], [details.following, 'seguindo'], [details.likes, 'curtidas']].filter(([value]) => value != null).map(([value, label]) => esc(fmtCount(value)) + ' ' + label).join(' · ')}</p>` : ''}
+          ${details?.bio ? `<p>${esc(details.bio)}</p>` : ''}
           <span class="muted small">${platIco(e.platform, 13)} ${PLATFORMS[e.platform].label}</span>
           <a class="small" href="${esc(PLATFORMS[e.platform].profile(e.username))}" target="_blank" rel="noopener noreferrer">${ico('external', 12)} ver perfil</a>
         </div>
@@ -1582,6 +1603,13 @@ function openAddModal(prefill = '') {
       }
     }
     renderPreview();
+    const profile = effective();
+    if (profile?.platform === 'tiktok') {
+      const data = await readTikTokProfile(profile.username).catch(() => null);
+      if (seq !== resolveSeq || !data) return;
+      st.tiktokProfile = { username: profile.username, data };
+      renderPreview();
+    }
   }, 250);
 
   linkIn.addEventListener('input', resolve);
@@ -1651,6 +1679,12 @@ function openAddModal(prefill = '') {
     const key = handleKey(e.platform, e.username);
     if (S.creators.some((c) => c.handleKey === key)) { renderPreview(); return; }
     const c = newCreator({ platform: e.platform, username: e.username, sourceUrl: e.sourceUrl, tipo, status, niches: st.niches });
+    if (c.platform === 'tiktok') {
+      const data = st.tiktokProfile?.username === c.username
+        ? st.tiktokProfile.data
+        : await readTikTokProfile(c.username).catch(() => null);
+      if (data) Object.assign(c, data);
+    }
     await fillFacebookProfile(c).catch(() => false);
     try { await saveCreator(c, { silent: true, create: true }); } catch (err) { toast('Não foi possível salvar.', 'error'); console.error(err); return; }
     if (e.plain) { S.prefs.lastPlatform = e.platform; savePrefs(); }
@@ -1718,7 +1752,7 @@ function sanitizeCreator(raw) {
     : [];
   Object.assign(c, {
     displayName: str(raw.displayName, 120), rating: Math.max(0, Math.min(5, Math.round(Number(raw.rating) || 0))), favorite: raw.favorite === true,
-    followers: numOrNull(raw.followers), following: numOrNull(raw.following), category: String(raw.category || "").slice(0, 160), facebookPhoto: httpUrl(raw.facebookPhoto), avgViews: numOrNull(raw.avgViews), products: list(raw.products, 120),
+    followers: numOrNull(raw.followers), following: numOrNull(raw.following), likes: numOrNull(raw.likes), bio: String(raw.bio || "").slice(0, 2000), category: String(raw.category || "").slice(0, 160), facebookPhoto: httpUrl(raw.facebookPhoto), avgViews: numOrNull(raw.avgViews), products: list(raw.products, 120),
     contact: str(raw.contact, 200), notes: str(raw.notes, 50000), nextFollowUp: isoDate(raw.nextFollowUp), lastContact: isoDate(raw.lastContact),
     avatarMode: raw.avatarMode === 'initials' ? 'initials' : 'unavatar', avatarBlobId: null,
     statusHistory: history.length ? history : c.statusHistory,
@@ -1887,6 +1921,24 @@ document.addEventListener('click', async (e) => {
   const id = el.dataset.id;
   const c = id ? getCreator(id) : getCreator(S.openId);
   switch (a) {
+    case 'refresh-tiktok':
+      if (!c || c.platform !== 'tiktok') return;
+      el.disabled = true;
+      try {
+        const data = await readTikTokProfile(c.username);
+        const fields = Object.entries(data).filter(([key, value]) => value != null && value !== '' && (c[key] == null || c[key] === ''));
+        if (fields.length) {
+          Object.assign(c, Object.fromEntries(fields));
+          await saveCreator(c, { drawer: true });
+        } else {
+          toast('Nenhum dado novo disponível. Você pode preencher os campos manualmente.', 'warn');
+        }
+      } catch (error) {
+        console.error(error);
+      } finally {
+        el.disabled = false;
+      }
+      return;
     case 'refresh-facebook':
       if (!c || c.platform !== 'facebook') return;
       el.disabled = true;
