@@ -125,6 +125,7 @@ const ICONS = {
   database: '<ellipse cx="12" cy="5.5" rx="7.5" ry="2.5"/><path d="M4.5 5.5v13c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5v-13M4.5 12c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5"/>',
   tiktok: '<path d="M14 3.5v11a3.75 3.75 0 1 1-3.75-3.75"/><path d="M14 3.5c.4 2.9 2.4 4.8 5.25 5.1"/>',
   instagram: '<rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="3.9"/><path d="M17.2 6.8h.01"/>',
+  facebook: '<path d="M14 21v-8h3l.5-3H14V8c0-1 .5-2 2-2h2V3.2A20 20 0 0 0 15.5 3C12.8 3 11 4.7 11 7.7V10H8v3h3v8"/>',
   youtube: '<rect x="2.5" y="5.5" width="19" height="13" rx="4"/><path d="m10.5 9.5 4 2.5-4 2.5z"/>',
   logo: '<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="10" r="3"/><path d="M7 18c.9-2.4 2.8-3.5 5-3.5s4.1 1.1 5 3.5"/>',
 };
@@ -154,6 +155,7 @@ const TIPO = Object.fromEntries(TIPOS.map((t) => [t.id, t]));
 const PLATFORMS = {
   tiktok: { label: 'TikTok', profile: (u) => `https://www.tiktok.com/@${u}` },
   instagram: { label: 'Instagram', profile: (u) => `https://www.instagram.com/${u}/` },
+  facebook: { label: 'Facebook', profile: (u) => /^\d+$/.test(u) ? `https://www.facebook.com/profile.php?id=${u}` : `https://www.facebook.com/${u}` },
 };
 const SORTS = [
   { id: 'recent', label: 'Mais recentes' },
@@ -356,7 +358,14 @@ function parseProfileInput(raw, fallbackPlatform = 'tiktok') {
     const isVid = ['reel', 'p', 'tv'].includes(parts[1]) && parts[2];
     return { platform: 'instagram', username, sourceUrl: clean, videoUrl: isVid ? clean : null };
   }
-  return { error: 'Por enquanto o painel aceita links do TikTok e do Instagram.' };
+  if (host === 'facebook.com' || host === 'fb.com') {
+    const username = parts[0] === 'profile.php' ? u.searchParams.get('id') : parts[0];
+    if (!username || !/^[\w.]{1,100}$/.test(username) || ['watch', 'reel', 'reels', 'share', 'groups', 'pages'].includes(username.toLowerCase())) {
+      return { platform: 'facebook', error: 'Cole o link de um perfil ou página do Facebook.' };
+    }
+    return { platform: 'facebook', username: username.toLowerCase(), sourceUrl: u.href };
+  }
+  return { error: 'Cole um link do TikTok, Instagram ou Facebook.' };
 }
 
 function parseVideoLink(raw) {
@@ -803,7 +812,7 @@ function renderSidebar() {
   $('#filters').innerHTML = `
     <div class="side-title"><span>Filtros</span>${anyFilter ? '<button class="link-btn" data-action="clear-filters">Limpar</button>' : ''}</div>
     <div class="seg seg-full" role="group" aria-label="Rede">
-      ${[['', 'Todas'], ['tiktok', 'TikTok'], ['instagram', 'Instagram']].map(([v, l]) => `<button class="seg-btn ${f.platform === v ? 'is-on' : ''}" data-action="filter-platform" data-v="${v}" aria-pressed="${f.platform === v}">${l}</button>`).join('')}
+      ${[['', 'Todas'], ['tiktok', 'TikTok'], ['instagram', 'Instagram'], ['facebook', 'Facebook']].map(([v, l]) => `<button class="seg-btn ${f.platform === v ? 'is-on' : ''}" data-action="filter-platform" data-v="${v}" aria-pressed="${f.platform === v}">${l}</button>`).join('')}
     </div>
     <label class="field"><span class="label">Tipo</span>
       <select class="input select" data-filter="tipo"><option value="">Todos</option>${TIPOS.map((t) => `<option value="${t.id}" ${f.tipo === t.id ? 'selected' : ''}>${t.label}</option>`).join('')}</select></label>
@@ -833,7 +842,7 @@ function renderStats() {
   const negotiating = cs.filter((c) => ['convite', 'amostra', 'postou'].includes(c.status)).length;
   const due = cs.filter(isDue).length;
   const tiles = [
-    { label: 'Criadores', value: cs.length, sub: `${tk} TikTok · ${cs.length - tk} Instagram` },
+    { label: 'Criadores', value: cs.length, sub: `${tk} TikTok · ${cs.filter(c => c.platform === 'instagram').length} Instagram · ${cs.filter(c => c.platform === 'facebook').length} Facebook` },
     { label: 'Vídeos salvos', value: S.videos.length, sub: `${files} arquivo${files === 1 ? '' : 's'} · ${S.videos.length - files} link${S.videos.length - files === 1 ? '' : 's'}` },
     { label: 'Parceiros ativos', value: partners, sub: `${negotiating} em negociação` },
     { label: 'Follow-ups', value: due, sub: due ? 'para hoje ou atrasados' : 'tudo em dia', alert: due > 0, action: 'followups' },
@@ -883,7 +892,7 @@ function filteredCreators() {
 }
 
 const statusBadge = (id) => `<span class="badge status s-${esc(id)}"><i class="dot"></i>${esc(STATUS[id]?.label || id)}</span>`;
-const platIco = (p, size = 14) => ico(['instagram', 'youtube', 'tiktok', 'film'].includes(p) ? p : 'link', size, 'plat-ico');
+const platIco = (p, size = 14) => ico(['instagram', 'facebook', 'youtube', 'tiktok', 'film'].includes(p) ? p : 'link', size, 'plat-ico');
 const starsHTML = (rating, size = 13) => {
   const n = Math.max(0, Math.min(5, Math.round(Number(rating) || 0)));
   return `<span class="stars" aria-label="Nota ${n} de 5">${[1, 2, 3, 4, 5].map((i) => ico(i <= n ? 'starFill' : 'star', size, i <= n ? 'on' : '')).join('')}</span>`;
@@ -984,7 +993,7 @@ function renderMainInner() {
   renderViewHead(list.length, list.length === 1 ? 'criador' : 'criadores');
 
   if (!S.creators.length) {
-    content.innerHTML = emptyHTML({ title: 'Seu painel está vazio', text: 'Cole o link de um perfil do TikTok ou Instagram e a foto, o @ e o link entram sozinhos.' });
+    content.innerHTML = emptyHTML({ title: 'Seu painel está vazio', text: 'Cole o link de um perfil do TikTok, Instagram ou Facebook e a foto, o @ e o link entram sozinhos.' });
     return;
   }
   if (S.view === 'kanban') { renderKanban(content, list); hydrate(content); return; }
@@ -1446,11 +1455,12 @@ function openAddModal(prefill = '') {
       <div data-pane="single">
         <div class="paste-box">
           ${ico('link', 18)}
-          <input class="input input-lg" id="add-link" placeholder="tiktok.com/@usuario · instagram.com/usuario · @usuario" autocomplete="off" spellcheck="false" autofocus>
+          <input class="input input-lg" id="add-link" placeholder="Link de perfil ou @usuario" autocomplete="off" spellcheck="false" autofocus>
         </div>
         <div class="seg seg-sm" role="group" aria-label="Rede do @" id="add-plat">
           <button class="seg-btn" data-m="plat" data-v="tiktok">${ico('tiktok', 14)}TikTok</button>
           <button class="seg-btn" data-m="plat" data-v="instagram">${ico('instagram', 14)}Instagram</button>
+          <button class="seg-btn" data-m="plat" data-v="facebook">${ico('facebook', 14)}Facebook</button>
         </div>
         <div class="manual-handle" id="manual-handle" hidden>
           <label class="field"><span class="label">@ do criador</span><input class="input" id="add-handle" placeholder="@usuario" autocomplete="off" spellcheck="false"></label>
@@ -1924,7 +1934,7 @@ document.addEventListener('paste', (e) => {
   if (e.target.closest('input, textarea, [contenteditable]') || topModal()) return;
   const text = (e.clipboardData?.getData('text') || '').trim();
   if (!text || text.includes('\n')) return;
-  if (/(tiktok\.com|instagram\.com|instagr\.am)/i.test(text) || /^@[\w.]{2,40}$/.test(text)) {
+  if (/(tiktok\.com|instagram\.com|instagr\.am|facebook\.com|fb\.com)/i.test(text) || /^@[\w.]{2,40}$/.test(text)) {
     e.preventDefault();
     const p = parseProfileInput(text, S.prefs.lastPlatform);
     // vídeo colado com a gaveta aberta → salva no criador aberto
