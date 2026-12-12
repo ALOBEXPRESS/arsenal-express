@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import Link from "next/link";
-import { LayoutGrid, LogOut } from "lucide-react";
+import { LogOut } from "lucide-react";
 import { SettingsMenu } from "@/components/SettingsMenu";
 import { Logo } from "@/components/brand/Logo";
 
@@ -37,12 +37,18 @@ export default async function DashboardLayout({
             <Logo />
           </Link>
           <div className="flex flex-wrap items-center justify-end gap-2">
-            <Link href="/dashboard" className="inline-flex items-center gap-2 rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-surface-2 hover:text-foreground">
-              <LayoutGrid size={16} aria-hidden /> Ferramentas
-            </Link>
-            <a href="/criadores" className="rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-surface-2 hover:text-foreground">Criadores</a>
+            <div className="group relative text-sm font-normal text-muted-foreground">
+              <button type="button" className="rounded-md px-3 py-2 hover:bg-surface-2 hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" aria-haspopup="true">Ferramentas ▾</button>
+              <div className="invisible absolute right-0 z-50 w-52 pt-1 opacity-0 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100">
+                <nav aria-label="Ferramentas" className="rounded-lg border border-border bg-surface-1 p-1 shadow-xl">
+                  <Link href="/dashboard/sync" className="block rounded-md px-3 py-2 hover:bg-surface-2 hover:text-foreground focus:bg-surface-2">Sync Express</Link>
+                  <Link href="/tiktok" className="block rounded-md px-3 py-2 hover:bg-surface-2 hover:text-foreground focus:bg-surface-2">TikTok Scheduler</Link>
+                  <a href="/criadores" className="block rounded-md px-3 py-2 hover:bg-surface-2 hover:text-foreground focus:bg-surface-2">Painel de Criadores</a>
+                </nav>
+              </div>
+            </div>
 
-            <span className="hidden font-mono text-xs text-muted-foreground sm:inline">{user.email}</span>
+            <span className="hidden text-sm text-muted-foreground sm:inline">{user.email}</span>
             <SettingsMenu isAdmin={!!systemAccess?.isAdmin} />
             <form action={handleSignOut}>
               <button
