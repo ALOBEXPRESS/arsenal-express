@@ -422,7 +422,7 @@ function avatarHTML(c, cls = '') {
     const cached = blobUrls.get(c.avatarBlobId);
     inner = `<img data-blob="${esc(c.avatarBlobId)}" ${cached ? `src="${cached}"` : ''} alt="" draggable="false">`;
   } else if (c.avatarMode !== 'initials' && !failedAvatars.has(c.handleKey)) {
-    inner = `<img src="${esc(unavatarUrl(c.platform, c.username, c.avatarBust))}" alt="" loading="lazy" referrerpolicy="no-referrer" draggable="false" data-avatar="${esc(c.handleKey)}" data-initials="${esc(initials(c))}">`;
+    inner = `<img src="${esc(httpUrl(c.facebookPhoto) || unavatarUrl(c.platform, c.username, c.avatarBust))}" alt="" loading="lazy" referrerpolicy="no-referrer" draggable="false" data-avatar="${esc(c.handleKey)}" data-initials="${esc(initials(c))}">`;
   } else {
     inner = `<span class="avatar-initials">${esc(initials(c))}</span>`;
   }
@@ -443,7 +443,7 @@ document.addEventListener('error', (e) => {
 
 /** Baixa a foto do unavatar e guarda no navegador (evita limite de requisições e fotos que expiram) */
 async function cacheAvatar(c, force = false) {
-  if (!force && (c.avatarBlobId || c.avatarMode === 'custom' || c.avatarMode === 'initials')) return false;
+  if (!force && (c.facebookPhoto || c.avatarBlobId || c.avatarMode === 'custom' || c.avatarMode === 'initials')) return false;
   try {
     const bust = force ? Date.now() : '';
     const r = await fetch(unavatarUrl(c.platform, c.username, bust), { referrerPolicy: 'no-referrer' });
@@ -534,6 +534,26 @@ const looksLikeVideo = (f) => (f.type || '').startsWith('video/') || /\.(mp4|m4v
 
 /* ---------------- Persistência de criadores e vídeos ---------------- */
 /** Salva o criador. Só insere novo com { create: true } — evita "ressuscitar" criador excluído. */
+async function fillFacebookProfile(c) {
+  if (c.platform !== 'facebook') return false;
+  const profile = await panelRequest('facebookProfile', { id: c.username });
+  const fields = {
+    displayName: profile.displayName,
+    facebookPhoto: profile.facebookPhoto,
+    followers: parseCount(profile.followers),
+    following: parseCount(profile.following),
+    category: profile.category,
+  };
+  let changed = false;
+  for (const [key, value] of Object.entries(fields)) {
+    if (value != null && value !== '' && (c[key] == null || c[key] === '')) {
+      c[key] = value;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 async function saveCreator(c, { silent = false, drawer = false, create = false, touch = true } = {}) {
   const i = S.creators.findIndex((x) => x.id === c.id);
   if (i === -1 && !create) return false;
@@ -1233,6 +1253,11 @@ function drawerInfo(c) {
       <label class="field"><span class="label">Contato (WhatsApp / e-mail)</span><input class="input" data-field="contact" value="${esc(c.contact)}" placeholder="—" autocomplete="off"></label>
       <div class="field span-2"><span class="label">Nichos</span><div class="input chips-host" id="niches-input"></div></div>
       <label class="field"><span class="label">Seguidores</span><input class="input" data-field="followers" data-count value="${c.followers != null ? esc(fmtCount(c.followers)) : ''}" placeholder="Ex.: 12,5 mil" autocomplete="off" inputmode="decimal"></label>
+      ${c.platform === 'facebook' ? `
+        <label class="field"><span class="label">Seguindo</span><input class="input" data-field="following" data-count value="${esc(c.following ?? '')}" inputmode="decimal"></label>
+        <label class="field"><span class="label">Categoria</span><input class="input" data-field="category" value="${esc(c.category || '')}"></label>
+        <button type="button" class="btn btn-ghost" data-action="refresh-facebook">Buscar dados públicos do Facebook</button>
+      ` : ''}
       <label class="field"><span class="label">Média de views</span><input class="input" data-field="avgViews" data-count value="${c.avgViews != null ? esc(fmtCount(c.avgViews)) : ''}" placeholder="Ex.: 40 mil" autocomplete="off" inputmode="decimal"></label>
       <div class="field span-2"><span class="label">Produtos que vende</span><div class="input chips-host" id="products-input"></div></div>
       <label class="field"><span class="label">Próximo follow-up</span><input class="input" type="date" data-field="nextFollowUp" value="${esc(c.nextFollowUp)}"></label>
@@ -1626,6 +1651,7 @@ function openAddModal(prefill = '') {
     const key = handleKey(e.platform, e.username);
     if (S.creators.some((c) => c.handleKey === key)) { renderPreview(); return; }
     const c = newCreator({ platform: e.platform, username: e.username, sourceUrl: e.sourceUrl, tipo, status, niches: st.niches });
+    await fillFacebookProfile(c).catch(() => false);
     try { await saveCreator(c, { silent: true, create: true }); } catch (err) { toast('Não foi possível salvar.', 'error'); console.error(err); return; }
     if (e.plain) { S.prefs.lastPlatform = e.platform; savePrefs(); }
     if (e.videoUrl && st.saveVideo) await addLinkVideo(c, e.videoUrl);
@@ -1692,7 +1718,7 @@ function sanitizeCreator(raw) {
     : [];
   Object.assign(c, {
     displayName: str(raw.displayName, 120), rating: Math.max(0, Math.min(5, Math.round(Number(raw.rating) || 0))), favorite: raw.favorite === true,
-    followers: numOrNull(raw.followers), avgViews: numOrNull(raw.avgViews), products: list(raw.products, 120),
+    followers: numOrNull(raw.followers), following: numOrNull(raw.following), category: String(raw.category || "").slice(0, 160), facebookPhoto: httpUrl(raw.facebookPhoto), avgViews: numOrNull(raw.avgViews), products: list(raw.products, 120),
     contact: str(raw.contact, 200), notes: str(raw.notes, 50000), nextFollowUp: isoDate(raw.nextFollowUp), lastContact: isoDate(raw.lastContact),
     avatarMode: raw.avatarMode === 'initials' ? 'initials' : 'unavatar', avatarBlobId: null,
     statusHistory: history.length ? history : c.statusHistory,
@@ -1861,6 +1887,21 @@ document.addEventListener('click', async (e) => {
   const id = el.dataset.id;
   const c = id ? getCreator(id) : getCreator(S.openId);
   switch (a) {
+    case 'refresh-facebook':
+      if (!c || c.platform !== 'facebook') return;
+      el.disabled = true;
+      try {
+        if (await fillFacebookProfile(c)) {
+          await saveCreator(c, { drawer: true });
+        } else {
+          toast('Nenhum dado novo disponível. Você pode preencher os campos manualmente.', 'warn');
+        }
+      } catch (error) {
+        console.error(error);
+      } finally {
+        el.disabled = false;
+      }
+      return;
     case 'ext': return; // deixa o link abrir
     case 'open-sidebar': $('.app').classList.add('side-open'); return;
     case 'close-sidebar': $('.app').classList.remove('side-open'); return;

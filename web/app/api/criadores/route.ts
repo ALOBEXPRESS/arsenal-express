@@ -6,6 +6,7 @@ import { client, signR2Read, signR2Upload, deleteR2Object } from '@/lib/storage/
 const fileId = z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/)
 const command = z.discriminatedUnion('action', [
   z.object({ action: z.literal('load') }),
+  z.object({ action: z.literal('facebookProfile'), id: z.string().regex(/^[a-z0-9.]{1,100}$/i) }),
   z.object({ action: z.literal('save'), version: z.string().nullable(), data: z.object({
     creators: z.array(z.record(z.unknown())),
     videos: z.array(z.record(z.unknown())),
@@ -24,6 +25,44 @@ export async function POST(request: Request) {
   const parsed = command.safeParse(await request.json().catch(() => null))
   if (!parsed.success) return new Response(null, { status: 400 })
   const input = parsed.data
+  if (input.action === 'facebookProfile') {
+    const url = new URL('https://www.facebook.com')
+    if (/^\d+$/.test(input.id)) {
+      url.pathname = '/profile.php'
+      url.searchParams.set('id', input.id)
+    } else {
+      url.pathname = '/' + input.id
+    }
+    try {
+      const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(5000), cache: 'no-store' })
+      if (!response.ok) return Response.json({})
+      const html = await response.text()
+      const metadata = new Map<string, string>()
+      for (const tag of html.matchAll(/<meta\b[^>]*>/gi)) {
+        const attributes = new Map(Array.from(tag[0].matchAll(/([\w:-]+)=["']([^"']*)["']/g), match => [match[1], match[2]]))
+        const property = attributes.get('property')
+        const value = attributes.get('content')
+        if (property && value) metadata.set(property, value.replace(/&amp;/g, '&').replace(/&#(\d{1,6});/g, (entity, digits) => Number(digits) <= 0x10ffff ? String.fromCodePoint(Number(digits)) : entity))
+      }
+      const name = metadata.get('og:title')?.replace(/\s*\|\s*Facebook$/i, '').trim()
+      if (!name || /^(facebook|log in|entrar)$/i.test(name)) return Response.json({})
+      const desc = metadata.get('og:description') || ''
+      const count = (pattern: RegExp) => {
+        const match = desc.match(pattern)
+        return match ? match[1] : null
+      }
+      const picture = metadata.get('og:image')
+      return Response.json({
+        displayName: name.slice(0, 200),
+        facebookPhoto: picture && /^https:\/\/[^/]+\.fbcdn\.net\//i.test(picture) ? picture : null,
+        followers: count(/([\d.,]+(?:\s*(?:mil|mi|[km]))?)\s+(?:seguidores|followers)\b/i),
+        following: count(/(?:seguindo|following)\s+([\d.,]+(?:\s*(?:mil|mi|[km]))?)/i),
+        category: metadata.get('profile:category')?.slice(0, 160),
+      })
+    } catch {
+      return Response.json({})
+    }
+  }
   const prefix = 'creator-panel/' + user.id + '/'
   const { s3, bucket } = client()
   const index = { Bucket: bucket, Key: prefix + 'index.json' }
