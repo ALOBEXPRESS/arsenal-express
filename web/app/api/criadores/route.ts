@@ -28,6 +28,32 @@ export async function POST(request: Request) {
   const { s3, bucket } = client()
   const index = { Bucket: bucket, Key: prefix + 'index.json' }
   try {
+    if (input.action === 'load' || input.action === 'save') {
+      const rpc = await supabase.rpc('creator_panel_state', input.action === 'save'
+        ? { expected: input.version, payload: input.data }
+        : {})
+      // Keep existing accounts operational while the schema is being deployed.
+      if (rpc.error && rpc.error.code !== 'PGRST202') throw rpc.error
+      if (!rpc.error) {
+        if (rpc.data?.conflict) return new Response(null, { status: 409 })
+        if (rpc.data) return Response.json(rpc.data)
+
+        // Import the previous index on first access, including an empty account.
+        let data = { creators: [], videos: [], settings: [] }
+        try {
+          const previous = await s3.send(new GetObjectCommand(index))
+          data = JSON.parse(await previous.Body!.transformToString())
+        } catch (error) {
+          if (!(error instanceof NoSuchKey)) throw error
+        }
+        const imported = await supabase.rpc('creator_panel_state', { expected: null, payload: data })
+        if (imported.error) throw imported.error
+        if (!imported.data.conflict) return Response.json({ version: imported.data.version, data })
+        const latest = await supabase.rpc('creator_panel_state')
+        if (latest.error) throw latest.error
+        return Response.json(latest.data)
+      }
+    }
     if (input.action === 'load') {
       const result = await s3.send(new GetObjectCommand(index))
       return Response.json({ version: result.ETag, data: JSON.parse(await result.Body!.transformToString()) })
