@@ -22,7 +22,7 @@ export default function LoginPage() {
       if (!response.ok) throw new Error(result.error || 'Não foi possível entrar.');
 
       // Start a fresh server request after the API has persisted the session cookies.
-      window.location.replace("/dashboard");
+      window.location.replace(new URLSearchParams(window.location.search).get("next") === "criadores" ? "/criadores" : "/dashboard");
     } catch (err: any) {
       setError(err.message || "Failed to sign in");
     } finally {

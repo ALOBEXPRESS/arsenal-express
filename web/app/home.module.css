@@ -151,3 +151,5 @@
 .plans { position: relative; }
 .planOutline { position: absolute; top: 0; left: 0; opacity: 0; pointer-events: none; border: 2px solid var(--cyan); border-radius: 1rem; z-index: 1; }
 .disclosureBody { overflow: hidden; }
+
+@media (min-width: 64rem) { .now { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

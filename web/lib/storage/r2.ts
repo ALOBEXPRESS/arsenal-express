@@ -12,7 +12,7 @@ function settings() {
   return { account, bucket, accessKeyId, secretAccessKey }
 }
 
-function client() {
+export function client() {
   const config = settings()
   return { bucket: config.bucket, s3: new S3Client({ region: 'auto', endpoint: `https://${config.account}.r2.cloudflarestorage.com`, credentials: { accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey } }) }
 }

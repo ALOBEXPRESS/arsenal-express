@@ -1,7 +1,7 @@
 import { ProductCards, PlanCards, Disclosure } from './HomeInteractions'
 import { createClient } from '@/lib/supabase/server'
 import Link from 'next/link'
-import { ArrowRight, CalendarClock, Check, Clapperboard } from 'lucide-react'
+import { ArrowRight, CalendarClock, Check, Clapperboard, Users } from 'lucide-react'
 import { Logo } from '@/components/brand/Logo'
 import {HomeLogoLink} from '@/components/brand/HomeLogoLink'
 import { PLAN_IDS, PLANS } from '@/lib/subscription-plans'
@@ -39,8 +39,9 @@ export default async function Home() {
       <section id="recursos" className={styles.section}>
         <p className={styles.kicker}>Disponível hoje</p><h2 className={styles.resourcesHeadline}><span>Edite em sequência.</span><strong>Publique no seu horário.</strong></h2>
         <ProductCards>
-          <article><Clapperboard aria-hidden /><div><h3>Sync Express</h3><p>Organize clipes e narração na timeline. Ajuste a duração das cenas e exporte o vídeo ou o projeto para o CapCut.</p><Link href="/dashboard">Abrir editor ↗</Link></div></article>
+          <article><Clapperboard aria-hidden /><div><h3>Sync Express</h3><p>Organize clipes e narração na timeline. Ajuste a duração das cenas e exporte o vídeo ou o projeto para o CapCut.</p><Link href="/dashboard/sync">Abrir editor ↗</Link></div></article>
           <article><CalendarClock aria-hidden /><div><h3>TikTok Scheduler</h3><p>Conecte sua conta, prepare os vídeos em lote e escolha a data de cada publicação. O agendador já está disponível e segue em evolução.</p><Link href="/tiktok">Abrir agendador ↗</Link></div></article>
+          <article><Users aria-hidden /><div><h3>Painel de Criadores</h3><p>Salve perfis e vídeos de referência, organize contatos e acompanhe cada parceria.</p><a href="/criadores">Abrir painel de criadores ↗</a></div></article>
         </ProductCards>
       </section>
       <section id="planos" className={styles.section}>

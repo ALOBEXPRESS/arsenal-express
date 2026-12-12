@@ -22,7 +22,7 @@ export async function updateSession(request: NextRequest) {
   const path = request.nextUrl.pathname
   if (user && path === '/login') return finish(NextResponse.redirect(new URL('/dashboard', request.url)))
   const protectedApi = path.startsWith('/api/') && path !== '/api/auth/login' && path !== '/api/access-requests' && path !== '/api/tiktok/webhook'
-  const protectedPage = ['/dashboard', '/project', '/admin', '/tiktok'].some(prefix => path === prefix || path.startsWith(prefix + '/'))
+  const protectedPage = ['/dashboard', '/project', '/admin', '/tiktok', '/criadores'].some(prefix => path === prefix || path.startsWith(prefix + '/'))
   if (user && (protectedApi || protectedPage)) {
     const { data, error } = await supabase.rpc('system_access_status')
     if (error || !data?.allowed) {

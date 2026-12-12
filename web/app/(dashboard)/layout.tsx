@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import Link from "next/link";
-import { CalendarClock, LogOut } from "lucide-react";
+import { LayoutGrid, LogOut } from "lucide-react";
 import { SettingsMenu } from "@/components/SettingsMenu";
 import { Logo } from "@/components/brand/Logo";
 
@@ -37,10 +37,10 @@ export default async function DashboardLayout({
             <Logo />
           </Link>
           <div className="flex flex-wrap items-center justify-end gap-2">
-            <Link href="/tiktok" className="inline-flex items-center gap-2 whitespace-nowrap rounded-md border border-cyan-400/40 bg-cyan-400/10 px-3 py-2 text-sm font-semibold text-cyan-300 transition-colors hover:bg-cyan-400/20 focus-visible:outline-cyan-300">
-              <CalendarClock className="h-4 w-4" aria-hidden />
-              TikTok Scheduler
+            <Link href="/dashboard" className="inline-flex items-center gap-2 rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-surface-2 hover:text-foreground">
+              <LayoutGrid size={16} aria-hidden /> Ferramentas
             </Link>
+            <a href="/criadores" className="rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-surface-2 hover:text-foreground">Criadores</a>
 
             <span className="hidden font-mono text-xs text-muted-foreground sm:inline">{user.email}</span>
             <SettingsMenu isAdmin={!!systemAccess?.isAdmin} />

@@ -396,7 +396,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
       <div className="fixed inset-0 z-40 flex items-center justify-center bg-surface-0">
         <div className="text-center">
           <h2 className="mb-4 font-display text-2xl font-bold">Projeto não encontrado</h2>
-          <Link href="/dashboard">
+          <Link href="/dashboard/sync">
             <Button>Voltar aos projetos</Button>
           </Link>
         </div>
@@ -517,7 +517,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
           <DropdownMenuTrigger>Arquivo</DropdownMenuTrigger>
           <DropdownMenuContent align="start">
             <DropdownMenuItem onSelect={() => void afterSave(() => setNewProject(true))}>Novo</DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => void afterSave(() => router.push('/dashboard'))}>Abrir Projeto</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => void afterSave(() => router.push('/dashboard/sync'))}>Abrir Projeto</DropdownMenuItem>
             <DropdownMenuSub>
               <DropdownMenuSubTrigger>Abrir Projeto Recente</DropdownMenuSubTrigger>
               <DropdownMenuPortal><DropdownMenuSubContent>
@@ -525,7 +525,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                 {!projects.length && <DropdownMenuItem disabled>Nenhum projeto recente</DropdownMenuItem>}
               </DropdownMenuSubContent></DropdownMenuPortal>
             </DropdownMenuSub>
-            <DropdownMenuItem onSelect={() => void afterSave(() => router.push('/dashboard'))}>Fechar Projeto</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => void afterSave(() => router.push('/dashboard/sync'))}>Fechar Projeto</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => void afterSave(() => router.push(`/project/${id}/sequences`))}>Fechar</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => void afterSave(() => { toast.success('Edição salva') })}>Salvar (Autosave)</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => void afterSave(async () => {
@@ -581,6 +581,10 @@ export default function ProjectPage({ params }: ProjectPageProps) {
           </div>
         </div>
         <div className="flex items-center gap-2">
+          <Button variant="ghost" size="sm" disabled={savingNavigation}
+            onClick={() => void afterSave(() => window.location.assign('/criadores'))}>
+            Criadores
+          </Button>
           <Button variant="outline" size="sm" disabled={savingNavigation} onClick={async () => {
             setSavingNavigation(true)
             try {
