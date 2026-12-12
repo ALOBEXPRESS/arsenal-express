@@ -7,6 +7,7 @@ const fileId = z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/)
 const command = z.discriminatedUnion('action', [
   z.object({ action: z.literal('load') }),
   z.object({ action: z.literal('tiktokProfile'), id: z.string().regex(/^[a-z0-9_.]{1,40}$/i) }),
+  z.object({ action: z.literal('instagramProfile'), id: z.string().regex(/^[a-z0-9_][a-z0-9_.]{0,29}$/i) }),
   z.object({ action: z.literal('facebookProfile'), id: z.string().regex(/^[a-z0-9.]{1,100}$/i) }),
   z.object({ action: z.literal('save'), version: z.string().nullable(), data: z.object({
     creators: z.array(z.record(z.unknown())),
@@ -48,9 +49,12 @@ export async function POST(request: Request) {
       return Response.json({})
     }
   }
-  if (input.action === 'facebookProfile') {
-    const url = new URL('https://www.facebook.com')
-    if (/^\d+$/.test(input.id)) {
+  if (input.action === 'facebookProfile' || input.action === 'instagramProfile') {
+    const instagram = input.action === 'instagramProfile'
+    const url = new URL(instagram ? 'https://www.instagram.com' : 'https://www.facebook.com')
+    if (instagram) {
+      url.pathname = '/' + input.id + '/'
+    } else if (/^\d+$/.test(input.id)) {
       url.pathname = '/profile.php'
       url.searchParams.set('id', input.id)
     } else {
@@ -75,6 +79,19 @@ export async function POST(request: Request) {
         return match ? match[1] : null
       }
       const picture = metadata.get('og:image')
+      if (instagram) {
+        const title = name.match(/^(.+?)\s*\(@([\w.]+)\)/)
+        if (title?.[2].toLowerCase() !== input.id.toLowerCase()) return Response.json({})
+        return Response.json({
+          displayName: title[1].slice(0, 200),
+          photo: picture && /^https:\/\/[^/]+\.(cdninstagram\.com|fbcdn\.net)\//i.test(picture) ? picture : null,
+          followers: count(/([\d.,]+(?:\s*(?:mil|mi|[km]))?)\s+(?:seguidores|followers)\b/i),
+          following: count(/([\d.,]+(?:\s*(?:mil|mi|[km]))?)\s+(?:seguindo|following)\b/i),
+          posts: count(/([\d.,]+(?:\s*(?:mil|mi|[km]))?)\s+(?:publicações|posts)\b/i),
+          bio: desc.match(/:\s*["“]([\s\S]+)["”]\s*$/)?.[1].slice(0, 2000),
+          category: metadata.get('profile:category')?.slice(0, 160),
+        })
+      }
       return Response.json({
         displayName: name.slice(0, 200),
         facebookPhoto: picture && /^https:\/\/[^/]+\.fbcdn\.net\//i.test(picture) ? picture : null,
