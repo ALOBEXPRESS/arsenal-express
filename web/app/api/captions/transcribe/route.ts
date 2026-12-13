@@ -7,7 +7,9 @@ export const runtime='nodejs'
 export const maxDuration=60
 const MAX=24*1024*1024
 export async function POST(request:Request){
- if(request.headers.get('origin')!==new URL(request.url).origin)return NextResponse.json({error:'Origem inválida.'},{status:403})
+ const origin=request.headers.get('origin')
+ const allowedOrigins=new Set([new URL(request.url).origin,'https://arsenalexpress.app','https://www.arsenalexpress.app','https://arsenal-express-5il.appwrite.network'])
+ if(!origin || !allowedOrigins.has(origin))return NextResponse.json({error:'Origem inválida.'},{status:403})
  const client=await createClient(),{data:{user}}=await client.auth.getUser()
  if(!user)return NextResponse.json({error:'Entre na sua conta.'},{status:401})
  const {data:access,error:accessError}=await client.rpc('system_access_status')
