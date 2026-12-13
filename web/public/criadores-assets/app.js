@@ -421,7 +421,7 @@ function avatarHTML(c, cls = '') {
   if (c.avatarBlobId) {
     const cached = blobUrls.get(c.avatarBlobId);
     inner = `<img data-blob="${esc(c.avatarBlobId)}" ${cached ? `src="${cached}"` : ''} alt="" draggable="false">`;
-  } else if (c.avatarMode !== 'initials' && !failedAvatars.has(c.handleKey)) {
+  } else if (c.instagramPhoto || (c.avatarMode !== 'initials' && !failedAvatars.has(c.handleKey))) {
     inner = `<img src="${esc(httpUrl(c.instagramPhoto || c.facebookPhoto) || unavatarUrl(c.platform, c.username, c.avatarBust))}" alt="" loading="lazy" referrerpolicy="no-referrer" draggable="false" data-avatar="${esc(c.handleKey)}" data-initials="${esc(initials(c))}">`;
   } else {
     inner = `<span class="avatar-initials">${esc(initials(c))}</span>`;
@@ -1131,8 +1131,22 @@ function renderAll() { renderMain(); updateStorage(); }
 // c.notes é atualizado a cada tecla; só a gravação no banco espera 500 ms
 const saveNotes = debounce((c) => saveCreator(c, { silent: true }), 500);
 
+const profileAttempts = new Set();
 function openDrawer(id, tab) {
   const c = getCreator(id); if (!c) return;
+  if (c.platform === 'instagram' && (c.followers == null || !c.instagramPhoto) && !profileAttempts.has(id)) {
+    profileAttempts.add(id);
+    readPublicProfile(c.platform, c.username).then(async data => {
+      const current = getCreator(id);
+      if (!current || current.handleKey !== c.handleKey) return;
+      const missing = Object.entries(data).filter(([key, value]) =>
+        value != null && value !== '' && (current[key] == null || current[key] === ''));
+      if (!missing.length) return;
+      await saveCreator({ ...current, ...Object.fromEntries(missing) }, { silent: true, touch: false });
+      renderMain();
+      if (S.openId === id && S.drawerTab === 'videos') renderDrawer();
+    }).catch(() => profileAttempts.delete(id));
+  }
   S.openId = id;
   if (tab) S.drawerTab = tab;
   const root = $('#drawer-root');

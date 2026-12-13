@@ -20,6 +20,30 @@ const command = z.discriminatedUnion('action', [
     type: z.string().regex(/^(image|video)\/[a-z0-9.+-]+$/i) }),
 ])
 
+async function instagramEmbed(username: string) {
+  try {
+    const response = await fetch('https://www.instagram.com/' + username + '/embed/', {
+      redirect: 'error', signal: AbortSignal.timeout(5000), cache: 'no-store',
+    })
+    if (!response.ok) return Response.json({})
+    const html = await response.text()
+    const match = html.match(/"\{\\"context\\":(?:[^"\\]|\\.)*"/)
+    if (!match) return Response.json({})
+    const { context } = JSON.parse(JSON.parse(match[0]))
+    if (context?.username?.toLowerCase() !== username.toLowerCase()) return Response.json({})
+    return Response.json({
+      displayName: context.full_name,
+      followers: context.followers_count,
+      posts: context.posts_count,
+      category: context.category_name,
+      photo: /^https:\/\/[\w.-]+\.(cdninstagram\.com|fbcdn\.net)\//i.test(context.profile_pic_url)
+        ? context.profile_pic_url : null,
+    })
+  } catch {
+    return Response.json({})
+  }
+}
+
 function readInstagramUser(html: string, username: string): Record<string, unknown> | undefined {
   for (const script of html.matchAll(/<script\b[^>]*\btype=["']application\/json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
     let root: unknown
@@ -78,18 +102,18 @@ export async function POST(request: Request) {
     }
     try {
       const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(5000), cache: 'no-store' })
-      if (!response.ok) return Response.json({})
+      if (!response.ok) return instagram ? instagramEmbed(input.id) : Response.json({})
       const html = await response.text()
       const metadata = new Map<string, string>()
       for (const tag of html.matchAll(/<meta\b[^>]*>/gi)) {
-        const attributes = new Map(Array.from(tag[0].matchAll(/([\w:-]+)=["']([^"']*)["']/g), match => [match[1], match[2]]))
+        const attributes = new Map(Array.from(tag[0].matchAll(/([\w:-]+)\s*=\s*(["'])(.*?)\2/g), match => [match[1], match[3]]))
         const property = attributes.get('property')
         const value = attributes.get('content')
         if (property && value) metadata.set(property, value.replace(/&amp;/g, '&').replace(/&#(\d{1,6});/g, (entity, digits) => Number(digits) <= 0x10ffff ? String.fromCodePoint(Number(digits)) : entity))
       }
       const profile = instagram ? readInstagramUser(html, input.id) : undefined
       const name = metadata.get('og:title')?.replace(/\s*\|\s*Facebook$/i, '').trim()
-      if (!profile && (!name || /^(facebook|log in|entrar)$/i.test(name))) return Response.json({})
+      if (!profile && (!name || /^(facebook|log in|entrar)$/i.test(name))) return instagram ? instagramEmbed(input.id) : Response.json({})
       const desc = metadata.get('og:description') || ''
       const count = (pattern: RegExp) => {
         const match = desc.match(pattern)
@@ -98,16 +122,19 @@ export async function POST(request: Request) {
       const picture = [profile?.profile_pic_url_hd, profile?.profile_pic_url, metadata.get('og:image')].find((value): value is string => typeof value === 'string' && value.length > 0)
       if (instagram) {
         const title = name?.match(/^(.+?)\s*\(@([\w.]+)\)/)
-        if (!profile && title?.[2].toLowerCase() !== input.id.toLowerCase()) return Response.json({})
-        return Response.json({
+        if (!profile && title?.[2].toLowerCase() !== input.id.toLowerCase()) return instagram ? instagramEmbed(input.id) : Response.json({})
+        const result = {
           displayName: (typeof profile?.full_name === 'string' ? profile.full_name : title?.[1])?.slice(0, 200),
           photo: picture && /^https:\/\/[^/]+\.(cdninstagram\.com|fbcdn\.net)\//i.test(picture) ? picture : null,
           followers: profile?.follower_count ?? (profile?.edge_followed_by as { count?: number } | undefined)?.count ?? count(/([\d.,]+(?:\s*(?:mil|mi|[km]))?)\s+(?:seguidores|followers)\b/i),
-          following: profile?.following_count ?? (profile?.edge_follow as { count?: number } | undefined)?.count ?? count(/([\d.,]+(?:\s*(?:mil|mi|[km]))?)\s+(?:seguindo|following)\b/i),
+          following: count(/seguindo\s+([\d.,]+)/i) ?? profile?.following_count ?? (profile?.edge_follow as { count?: number } | undefined)?.count ?? count(/([\d.,]+(?:\s*(?:mil|mi|[km]))?)\s+(?:seguindo|following)\b/i),
           posts: count(/([\d.,]+(?:\s*(?:mil|mi|[km]))?)\s+(?:publicações|posts)\b/i),
           bio: (typeof profile?.biography === 'string' ? profile.biography.slice(0, 2000) : undefined) ?? desc.match(/:\s*["“]([\s\S]+)["”]\s*$/)?.[1].slice(0, 2000),
           category: [profile?.category_name, profile?.category, metadata.get('profile:category')].find((value): value is string => typeof value === 'string' && value.trim().length > 0)?.slice(0, 160),
-        })
+        }
+        if (result.followers != null && result.photo) return Response.json(result)
+        const extra = await (await instagramEmbed(input.id)).json()
+        return Response.json({ ...extra, ...Object.fromEntries(Object.entries(result).filter(([, value]) => value != null && value !== "")) })
       }
       return Response.json({
         displayName: name?.slice(0, 200),
@@ -117,7 +144,7 @@ export async function POST(request: Request) {
         category: metadata.get('profile:category')?.slice(0, 160),
       })
     } catch {
-      return Response.json({})
+      return instagram ? instagramEmbed(input.id) : Response.json({})
     }
   }
   const prefix = 'creator-panel/' + user.id + '/'
