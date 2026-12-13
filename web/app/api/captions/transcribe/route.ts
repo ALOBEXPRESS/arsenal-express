@@ -20,7 +20,8 @@ export async function POST(request:Request){
  const {data:asset,error}=await client.from('assets').select('id,kind,filename,storage_path,metadata').eq('id',input.data.assetId).single()
  if(error||!asset||!['audio','video'].includes(asset.kind))return NextResponse.json({error:'Arquivo de áudio ou vídeo não encontrado.'},{status:404})
  const cached=asset.metadata?.whisper_transcript
- if(!input.data.refresh && cached?.version===2 && cached.source===asset.storage_path && (!input.data.language || cached.requestedLanguage===input.data.language))return NextResponse.json(cached,{headers:{'Cache-Control':'private, no-store'}})
+ const requestedLanguage=input.data.language ?? 'auto'
+ if(!input.data.refresh && cached?.version===2 && cached.source===asset.storage_path && cached.requestedLanguage===requestedLanguage)return NextResponse.json(cached,{headers:{'Cache-Control':'private, no-store'}})
  let key:string|null
  try { key=await effectiveApiKey(user.id,'openai',!!access.isAdmin) }
  catch { return NextResponse.json({error:'Não foi possível consultar sua chave de API. Tente novamente.'},{status:503}) }
@@ -44,7 +45,7 @@ export async function POST(request:Request){
  const segments=z.array(z.object({start:z.number().nonnegative(),end:z.number().nonnegative(),text:z.string().max(5000)})).parse(result.segments)
  const words=z.array(z.object({start:z.number().nonnegative(),end:z.number().nonnegative(),word:z.string()})).parse(result.words || [])
  const language=typeof result.language==='string' ? result.language.trim().toLowerCase() : undefined
- const transcript={version:2,source:asset.storage_path,language,requestedLanguage:input.data.language,segments,words}
+ const transcript={version:2,source:asset.storage_path,language,requestedLanguage,segments,words}
  const {data:latest,error:readError}=await client.from('assets').select('metadata').eq('id',asset.id).single()
  if(readError)throw readError
  const {error:saveError}=await client.from('assets').update({metadata:{...latest.metadata,whisper_transcript:transcript}}).eq('id',asset.id)
