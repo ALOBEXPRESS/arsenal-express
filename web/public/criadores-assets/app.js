@@ -539,6 +539,7 @@ async function readPublicProfile(platform, username) {
   return {
     displayName: profile.displayName || '',
     bio: profile.bio || '',
+    bioLink: httpUrl(profile.bioLink),
     followers: parseCount(profile.followers),
     following: parseCount(profile.following),
     likes: parseCount(profile.likes),
@@ -1134,7 +1135,7 @@ const saveNotes = debounce((c) => saveCreator(c, { silent: true }), 500);
 const profileAttempts = new Set();
 function openDrawer(id, tab) {
   const c = getCreator(id); if (!c) return;
-  if (c.platform === 'instagram' && (c.followers == null || !c.instagramPhoto) && !profileAttempts.has(id)) {
+  if (c.platform === 'instagram' && (c.followers == null || !c.instagramPhoto || c.following == null || !c.bio || !c.bioLink) && !profileAttempts.has(id)) {
     profileAttempts.add(id);
     readPublicProfile(c.platform, c.username).then(async data => {
       const current = getCreator(id);
@@ -1144,7 +1145,13 @@ function openDrawer(id, tab) {
       if (!missing.length) return;
       await saveCreator({ ...current, ...Object.fromEntries(missing) }, { silent: true, touch: false });
       renderMain();
-      if (S.openId === id && S.drawerTab === 'videos') renderDrawer();
+      if (S.openId === id) {
+        for (const [field, value] of missing) {
+          const input = document.querySelector('#drawer [data-field="' + field + '"]');
+          if (input && !input.value && document.activeElement !== input) input.value = value;
+        }
+        if (S.drawerTab === 'videos') renderDrawer();
+      }
     }).catch(() => profileAttempts.delete(id));
   }
   S.openId = id;
@@ -1285,7 +1292,8 @@ function drawerInfo(c) {
         <label class="field"><span class="label">Seguindo</span><input class="input" data-field="following" data-count value="${esc(c.following ?? '')}"></label>
         ${c.platform === 'instagram'
           ? `<label class="field"><span class="label">Posts</span><input class="input" data-field="posts" data-count value="${esc(c.posts ?? '')}"></label>
-             <label class="field"><span class="label">Categoria</span><input class="input" data-field="category" value="${esc(c.category || '')}"></label>`
+             <label class="field"><span class="label">Categoria</span><input class="input" data-field="category" value="${esc(c.category || '')}"></label>
+             <label class="field span-2"><span class="label">Link da bio</span><input class="input" type="url" data-field="bioLink" placeholder="https://…" value="${esc(c.bioLink || '')}"></label>`
           : `<label class="field"><span class="label">Curtidas</span><input class="input" data-field="likes" data-count value="${esc(c.likes ?? '')}"></label>`}
         <label class="field span-2"><span class="label">Bio</span><textarea class="input textarea" data-field="bio">${esc(c.bio || '')}</textarea></label>
         <button type="button" class="btn btn-ghost" data-action="refresh-public-profile">Buscar dados públicos · ${PLATFORMS[c.platform].label}</button>
@@ -1597,6 +1605,7 @@ function openAddModal(prefill = '') {
           <b class="pv-handle">@${esc(e.username)}</b>
           ${details ? `<p class="muted small">${[[details.followers, 'seguidores'], [details.following, 'seguindo'], [details.likes, 'curtidas'], [details.posts, 'posts']].filter(([value]) => value != null).map(([value, label]) => esc(fmtCount(value)) + ' ' + label).join(' · ')}</p>` : ''}
           ${details?.category ? `<p>${esc(details.category)}</p>` : ''}
+          ${details?.bioLink ? `<a class="small" href="${esc(details.bioLink)}" target="_blank" rel="noopener noreferrer">Link da bio</a>` : ''}
           ${details?.bio ? `<p>${esc(details.bio)}</p>` : ''}
           <span class="muted small">${platIco(e.platform, 13)} ${PLATFORMS[e.platform].label}</span>
           <a class="small" href="${esc(PLATFORMS[e.platform].profile(e.username))}" target="_blank" rel="noopener noreferrer">${ico('external', 12)} ver perfil</a>
@@ -1773,7 +1782,7 @@ function sanitizeCreator(raw) {
     : [];
   Object.assign(c, {
     displayName: str(raw.displayName, 120), rating: Math.max(0, Math.min(5, Math.round(Number(raw.rating) || 0))), favorite: raw.favorite === true,
-    followers: numOrNull(raw.followers), following: numOrNull(raw.following), likes: numOrNull(raw.likes), posts: numOrNull(raw.posts), instagramPhoto: httpUrl(raw.instagramPhoto), bio: String(raw.bio || "").slice(0, 2000), category: String(raw.category || "").slice(0, 160), facebookPhoto: httpUrl(raw.facebookPhoto), avgViews: numOrNull(raw.avgViews), products: list(raw.products, 120),
+    followers: numOrNull(raw.followers), following: numOrNull(raw.following), likes: numOrNull(raw.likes), posts: numOrNull(raw.posts), instagramPhoto: httpUrl(raw.instagramPhoto), bioLink: httpUrl(raw.bioLink), bio: String(raw.bio || "").slice(0, 2000), category: String(raw.category || "").slice(0, 160), facebookPhoto: httpUrl(raw.facebookPhoto), avgViews: numOrNull(raw.avgViews), products: list(raw.products, 120),
     contact: str(raw.contact, 200), notes: str(raw.notes, 50000), nextFollowUp: isoDate(raw.nextFollowUp), lastContact: isoDate(raw.lastContact),
     avatarMode: raw.avatarMode === 'initials' ? 'initials' : 'unavatar', avatarBlobId: null,
     statusHistory: history.length ? history : c.statusHistory,

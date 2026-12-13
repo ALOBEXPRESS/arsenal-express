@@ -35,6 +35,9 @@ async function instagramEmbed(username: string) {
       displayName: context.full_name,
       followers: context.followers_count,
       posts: context.posts_count,
+      following: context.following_count ?? context.follows_count,
+      bio: context.biography,
+      bioLink: context.external_url ?? context.bio_links?.[0]?.url,
       category: context.category_name,
       photo: /^https:\/\/[\w.-]+\.(cdninstagram\.com|fbcdn\.net)\//i.test(context.profile_pic_url)
         ? context.profile_pic_url : null,
@@ -106,15 +109,21 @@ export async function POST(request: Request) {
       const html = await response.text()
       const metadata = new Map<string, string>()
       for (const tag of html.matchAll(/<meta\b[^>]*>/gi)) {
-        const attributes = new Map(Array.from(tag[0].matchAll(/([\w:-]+)\s*=\s*(["'])(.*?)\2/g), match => [match[1], match[3]]))
-        const property = attributes.get('property')
+        const attributes = new Map(Array.from(tag[0].matchAll(/([\w:-]+)\s*=\s*(["'])([\s\S]*?)\2/g), match => [match[1], match[3]]))
+        const property = attributes.get('property') || attributes.get('name')
         const value = attributes.get('content')
-        if (property && value) metadata.set(property, value.replace(/&amp;/g, '&').replace(/&#(\d{1,6});/g, (entity, digits) => Number(digits) <= 0x10ffff ? String.fromCodePoint(Number(digits)) : entity))
+        if (property && value) {
+          const decoded = value.replace(/&#(x[0-9a-f]+|\d+);/gi, (entity, code: string) => {
+            const point = code.toLowerCase().startsWith('x') ? parseInt(code.slice(1), 16) : Number(code)
+            return point <= 0x10ffff ? String.fromCodePoint(point) : entity
+          }).replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&')
+          metadata.set(property, decoded)
+        }
       }
       const profile = instagram ? readInstagramUser(html, input.id) : undefined
       const name = metadata.get('og:title')?.replace(/\s*\|\s*Facebook$/i, '').trim()
       if (!profile && (!name || /^(facebook|log in|entrar)$/i.test(name))) return instagram ? instagramEmbed(input.id) : Response.json({})
-      const desc = metadata.get('og:description') || ''
+      const desc = (instagram && metadata.get('description')) || metadata.get('og:description') || ''
       const count = (pattern: RegExp) => {
         const match = desc.match(pattern)
         return match ? match[1] : null
@@ -123,13 +132,19 @@ export async function POST(request: Request) {
       if (instagram) {
         const title = name?.match(/^(.+?)\s*\(@([\w.]+)\)/)
         if (!profile && title?.[2].toLowerCase() !== input.id.toLowerCase()) return instagram ? instagramEmbed(input.id) : Response.json({})
+        const bio = (typeof profile?.biography === 'string' ? profile.biography : undefined)
+          || desc.match(/:\s*["“]([\s\S]+)["”]\s*$/)?.[1]
+        const links = Array.isArray(profile?.bio_links) ? profile.bio_links : []
+        const bioLink = [profile?.external_url, ...links.map(link => link?.url), bio?.match(/https?:\/\/[^\s<>"“”]+/i)?.[0]]
+          .find(value => typeof value === 'string' && /^https?:\/\//i.test(value))
         const result = {
           displayName: (typeof profile?.full_name === 'string' ? profile.full_name : title?.[1])?.slice(0, 200),
           photo: picture && /^https:\/\/[^/]+\.(cdninstagram\.com|fbcdn\.net)\//i.test(picture) ? picture : null,
           followers: profile?.follower_count ?? (profile?.edge_followed_by as { count?: number } | undefined)?.count ?? count(/([\d.,]+(?:\s*(?:mil|mi|[km]))?)\s+(?:seguidores|followers)\b/i),
           following: count(/seguindo\s+([\d.,]+)/i) ?? profile?.following_count ?? (profile?.edge_follow as { count?: number } | undefined)?.count ?? count(/([\d.,]+(?:\s*(?:mil|mi|[km]))?)\s+(?:seguindo|following)\b/i),
           posts: count(/([\d.,]+(?:\s*(?:mil|mi|[km]))?)\s+(?:publicações|posts)\b/i),
-          bio: (typeof profile?.biography === 'string' ? profile.biography.slice(0, 2000) : undefined) ?? desc.match(/:\s*["“]([\s\S]+)["”]\s*$/)?.[1].slice(0, 2000),
+          bio: bio?.slice(0, 2000),
+          bioLink,
           category: [profile?.category_name, profile?.category, metadata.get('profile:category')].find((value): value is string => typeof value === 'string' && value.trim().length > 0)?.slice(0, 160),
         }
         if (result.followers != null && result.photo) return Response.json(result)
