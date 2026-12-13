@@ -1,5 +1,6 @@
 import type { TranscriptSegment } from './captions'
 export interface Transcript {
+  language?: string
   segments: TranscriptSegment[]
   words: { start: number; end: number; word: string }[]
 }

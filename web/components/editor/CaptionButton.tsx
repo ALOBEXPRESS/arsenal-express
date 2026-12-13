@@ -26,12 +26,17 @@ export function CaptionButton({tracks,timeline}:{tracks:Tracks;timeline:TimedSce
  if(tracks.overlays.some(o=>o.auto_caption)&&!await confirmDialog({title:'Gerar legendas novamente?',description:'Substitui apenas as legendas automáticas desta sequência. Textos e barras existentes serão preservados.',confirmLabel:'Gerar legendas'}))return
  setBusy(true)
  try{
+ const languages = new Set<string>()
  const cache=new Map<string,TranscriptSegment[]>(),captions=[]
  for(const source of sources){
  if(!live.current)return
  if(!cache.has(source.assetId)){
  setProgress(`Transcrevendo ${cache.size+1}/${new Set(sources.map(s=>s.assetId)).size}`)
  const data=await transcribeAsset(source.assetId);cache.set(source.assetId,data.segments)
+ if (data.language) {
+   const labels: Record<string, string> = { english: 'inglês', portuguese: 'português', spanish: 'espanhol', french: 'francês', german: 'alemão', italian: 'italiano' }
+   languages.add(labels[data.language] ?? data.language)
+ }
  }
  for(const cue of captionCues(cache.get(source.assetId)!,source,end)){
  // Split at scene boundaries so every scene has independently editable captions.
@@ -41,7 +46,9 @@ export function CaptionButton({tracks,timeline}:{tracks:Tracks;timeline:TimedSce
  if(!live.current)return
  if(!captions.length)throw Error('Nenhuma fala encontrada nos trechos da sequência.')
  if(current.current!==snapshot)throw Error('A timeline mudou durante a geração. Tente novamente para sincronizar os novos cortes.')
- await tracks.saveAutomaticCaptions(captions);toast.success(`${captions.length} legendas adicionadas. Edite os textos na timeline.`)
+ await tracks.saveAutomaticCaptions(captions)
+ const detected = languages.size ? ' Idiomas detectados: ' + [...languages].join(', ') + '.' : ''
+ toast.success(`${captions.length} legendas adicionadas.${detected}`)
  }catch(e){toast.error(e instanceof Error?e.message:'Falha ao gerar legendas.')}finally{if(live.current){setBusy(false);setProgress('')}}
  }
  const download=()=>{
@@ -50,5 +57,5 @@ export function CaptionButton({tracks,timeline}:{tracks:Tracks;timeline:TimedSce
  const url=URL.createObjectURL(new Blob([cues.map((o,i)=>`${i+1}\n${stamp(o.start)} --> ${stamp(o.start+o.duration)}\n${o.text_content}`).join('\n\n')],{type:'text/plain;charset=utf-8'}))
  const a=document.createElement('a');a.href=url;a.download='legendas.srt';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
  }
- return <><Button variant="outline" size="sm" disabled={busy} onClick={()=>{if(!running.current){running.current=true;void generate().finally(()=>{running.current=false})}}}>{busy?progress||'Gerando…':'Legendar cenas'}</Button>{tracks.overlays.some(o=>o.auto_caption)&&<Button variant="ghost" size="sm" onClick={download}>Baixar SRT</Button>}</>
+ return <><Button title="Detecta o idioma de cada áudio e mantém as falas no idioma original" variant="outline" size="sm" disabled={busy} onClick={()=>{if(!running.current){running.current=true;void generate().finally(()=>{running.current=false})}}}>{busy?progress||'Gerando…':'Legendar cenas'}</Button>{tracks.overlays.some(o=>o.auto_caption)&&<Button variant="ghost" size="sm" onClick={download}>Baixar SRT</Button>}</>
 }

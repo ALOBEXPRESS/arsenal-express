@@ -33,13 +33,15 @@ export async function POST(request:Request){
  while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>MAX){await reader.cancel();throw Error('Arquivo maior que 24 MB. Importe a narração em MP3 para gerar legendas.')}chunks.push(value)}
  if(!size)throw Error('Arquivo de áudio vazio.')
  const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length}
+ // Omit language so Whisper detects the spoken language independently for each asset.
  const form=new FormData();form.append('model','whisper-1');form.append('response_format','verbose_json');form.append('temperature','0');form.append('timestamp_granularities[]','word');form.append('timestamp_granularities[]','segment');form.append('file',new Blob([bytes],{type:media.headers.get('content-type')||'application/octet-stream'}),asset.filename)
  const response=await fetch('https://api.openai.com/v1/audio/transcriptions',{method:'POST',headers:{Authorization:`Bearer ${key}`},body:form,signal:AbortSignal.timeout(45000)})
  if(!response.ok)return NextResponse.json({error:response.status===429?'Limite ou saldo da API OpenAI indisponível. Confira sua conta.':response.status===401?'A chave OpenAI configurada não foi aceita.':'Não foi possível transcrever este arquivo.'},{status:502})
  const result=await response.json()
  const segments=z.array(z.object({start:z.number().nonnegative(),end:z.number().nonnegative(),text:z.string().max(5000)})).parse(result.segments)
  const words=z.array(z.object({start:z.number().nonnegative(),end:z.number().nonnegative(),word:z.string()})).parse(result.words || [])
- const transcript={version:2,source:asset.storage_path,segments,words}
+ const language=typeof result.language==='string' ? result.language.trim().toLowerCase() : undefined
+ const transcript={version:2,source:asset.storage_path,language,segments,words}
  const {data:latest,error:readError}=await client.from('assets').select('metadata').eq('id',asset.id).single()
  if(readError)throw readError
  const {error:saveError}=await client.from('assets').update({metadata:{...latest.metadata,whisper_transcript:transcript}}).eq('id',asset.id)
