@@ -20,6 +20,22 @@ const command = z.discriminatedUnion('action', [
     type: z.string().regex(/^(image|video)\/[a-z0-9.+-]+$/i) }),
 ])
 
+function readInstagramUser(html: string, username: string): Record<string, unknown> | undefined {
+  for (const script of html.matchAll(/<script\b[^>]*\btype=["']application\/json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
+    let root: unknown
+    try { root = JSON.parse(script[1]) } catch { continue }
+    const pending = [root]
+    while (pending.length) {
+      const node = pending.pop()
+      if (!node || typeof node !== 'object') continue
+      const fields = node as Record<string, unknown>
+      if (typeof fields.username === 'string' && fields.username.toLowerCase() === username.toLowerCase() &&
+          ('follower_count' in fields || 'edge_followed_by' in fields || 'category_name' in fields)) return fields
+      for (const child of Object.values(fields)) if (child && typeof child === 'object') pending.push(child)
+    }
+  }
+}
+
 export async function POST(request: Request) {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
@@ -71,29 +87,30 @@ export async function POST(request: Request) {
         const value = attributes.get('content')
         if (property && value) metadata.set(property, value.replace(/&amp;/g, '&').replace(/&#(\d{1,6});/g, (entity, digits) => Number(digits) <= 0x10ffff ? String.fromCodePoint(Number(digits)) : entity))
       }
+      const profile = instagram ? readInstagramUser(html, input.id) : undefined
       const name = metadata.get('og:title')?.replace(/\s*\|\s*Facebook$/i, '').trim()
-      if (!name || /^(facebook|log in|entrar)$/i.test(name)) return Response.json({})
+      if (!profile && (!name || /^(facebook|log in|entrar)$/i.test(name))) return Response.json({})
       const desc = metadata.get('og:description') || ''
       const count = (pattern: RegExp) => {
         const match = desc.match(pattern)
         return match ? match[1] : null
       }
-      const picture = metadata.get('og:image')
+      const picture = [profile?.profile_pic_url_hd, profile?.profile_pic_url, metadata.get('og:image')].find((value): value is string => typeof value === 'string' && value.length > 0)
       if (instagram) {
-        const title = name.match(/^(.+?)\s*\(@([\w.]+)\)/)
-        if (title?.[2].toLowerCase() !== input.id.toLowerCase()) return Response.json({})
+        const title = name?.match(/^(.+?)\s*\(@([\w.]+)\)/)
+        if (!profile && title?.[2].toLowerCase() !== input.id.toLowerCase()) return Response.json({})
         return Response.json({
-          displayName: title[1].slice(0, 200),
+          displayName: (typeof profile?.full_name === 'string' ? profile.full_name : title?.[1])?.slice(0, 200),
           photo: picture && /^https:\/\/[^/]+\.(cdninstagram\.com|fbcdn\.net)\//i.test(picture) ? picture : null,
-          followers: count(/([\d.,]+(?:\s*(?:mil|mi|[km]))?)\s+(?:seguidores|followers)\b/i),
-          following: count(/([\d.,]+(?:\s*(?:mil|mi|[km]))?)\s+(?:seguindo|following)\b/i),
+          followers: profile?.follower_count ?? (profile?.edge_followed_by as { count?: number } | undefined)?.count ?? count(/([\d.,]+(?:\s*(?:mil|mi|[km]))?)\s+(?:seguidores|followers)\b/i),
+          following: profile?.following_count ?? (profile?.edge_follow as { count?: number } | undefined)?.count ?? count(/([\d.,]+(?:\s*(?:mil|mi|[km]))?)\s+(?:seguindo|following)\b/i),
           posts: count(/([\d.,]+(?:\s*(?:mil|mi|[km]))?)\s+(?:publicações|posts)\b/i),
-          bio: desc.match(/:\s*["“]([\s\S]+)["”]\s*$/)?.[1].slice(0, 2000),
-          category: metadata.get('profile:category')?.slice(0, 160),
+          bio: (typeof profile?.biography === 'string' ? profile.biography.slice(0, 2000) : undefined) ?? desc.match(/:\s*["“]([\s\S]+)["”]\s*$/)?.[1].slice(0, 2000),
+          category: [profile?.category_name, profile?.category, metadata.get('profile:category')].find((value): value is string => typeof value === 'string' && value.trim().length > 0)?.slice(0, 160),
         })
       }
       return Response.json({
-        displayName: name.slice(0, 200),
+        displayName: name?.slice(0, 200),
         facebookPhoto: picture && /^https:\/\/[^/]+\.fbcdn\.net\//i.test(picture) ? picture : null,
         followers: count(/([\d.,]+(?:\s*(?:mil|mi|[km]))?)\s+(?:seguidores|followers)\b/i),
         following: count(/(?:seguindo|following)\s+([\d.,]+(?:\s*(?:mil|mi|[km]))?)/i),
