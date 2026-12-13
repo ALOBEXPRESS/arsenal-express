@@ -6,16 +6,17 @@ export interface Transcript {
 }
 // Share concurrent requests between speech adjustment and the caption button.
 const pending = new Map<string, Promise<Transcript>>()
-export function transcribeAsset(assetId: string): Promise<Transcript> {
-  const existing = pending.get(assetId)
+export function transcribeAsset(assetId: string, options: { language?: 'en' | 'pt'; refresh?: boolean } = {}): Promise<Transcript> {
+  const key = JSON.stringify([assetId, options.language || null, !!options.refresh])
+  const existing = pending.get(key)
   if (existing) return existing
   const request = fetch('/api/captions/transcribe', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ assetId }),
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ assetId, ...options }),
   }).then(async response => {
     const data = await response.json()
     if (!response.ok) throw Error(data.error || 'Falha ao analisar as falas.')
     return data as Transcript
-  }).finally(() => pending.delete(assetId))
-  pending.set(assetId, request)
+  }).finally(() => pending.delete(key))
+  pending.set(key, request)
   return request
 }

@@ -19,7 +19,19 @@ export function sequenceCaptionSources(videos:CaptionSource[],narration:CaptionS
  })
  return [...narration,...uncovered].sort((a,b)=>a.start-b.start)
 }
-export function captionCues(segments:TranscriptSegment[],source:CaptionSource,end:number){
+export function captionCues(segments:TranscriptSegment[],source:CaptionSource,end:number,words?:{start:number;end:number;word:string}[]){
+ if(words?.length){
+  const visible=words.filter(word=>word.end>word.start && word.end>source.offset && word.start<source.offset+source.duration*source.rate && word.word.trim())
+  const result:{start:number;duration:number;text:string}[]=[]
+  for(let i=0;i<visible.length;i+=7){
+   const group=visible.slice(i,i+7)
+   const start=Math.max(source.start,source.start+(group[0].start-source.offset)/source.rate)
+   const stop=Math.min(end,source.start+source.duration,source.start+(group[group.length-1].end-source.offset)/source.rate)
+   if(stop>start)result.push({start,duration:stop-start,text:group.map(w=>w.word.trim()).join(' ')})
+  }
+  return result
+ }
+
  return segments.flatMap(segment=>{
  const words=segment.text.trim().split(/\s+/).filter(Boolean),cues:{start:number;duration:number;text:string}[]=[]
  if(segment.end<=segment.start||!words.length||source.rate<=0)return cues

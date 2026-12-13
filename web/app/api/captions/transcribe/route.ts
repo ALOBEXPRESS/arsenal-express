@@ -15,12 +15,12 @@ export async function POST(request:Request){
  const {data:access,error:accessError}=await client.rpc('system_access_status')
  if(accessError||!access?.allowed)return NextResponse.json({error:'Acesso não autorizado.'},{status:403})
 
- const input=z.object({assetId:z.string().uuid()}).safeParse(await request.json().catch(()=>null))
+ const input=z.object({assetId:z.string().uuid(),language:z.enum(['en','pt']).optional(),refresh:z.boolean().optional()}).safeParse(await request.json().catch(()=>null))
  if(!input.success)return NextResponse.json({error:'Arquivo inválido.'},{status:400})
  const {data:asset,error}=await client.from('assets').select('id,kind,filename,storage_path,metadata').eq('id',input.data.assetId).single()
  if(error||!asset||!['audio','video'].includes(asset.kind))return NextResponse.json({error:'Arquivo de áudio ou vídeo não encontrado.'},{status:404})
  const cached=asset.metadata?.whisper_transcript
- if(cached?.version===2 && cached.source===asset.storage_path)return NextResponse.json(cached,{headers:{'Cache-Control':'private, no-store'}})
+ if(!input.data.refresh && cached?.version===2 && cached.source===asset.storage_path && (!input.data.language || cached.requestedLanguage===input.data.language))return NextResponse.json(cached,{headers:{'Cache-Control':'private, no-store'}})
  let key:string|null
  try { key=await effectiveApiKey(user.id,'openai',!!access.isAdmin) }
  catch { return NextResponse.json({error:'Não foi possível consultar sua chave de API. Tente novamente.'},{status:503}) }
@@ -37,13 +37,14 @@ export async function POST(request:Request){
  const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length}
  // Omit language so Whisper detects the spoken language independently for each asset.
  const form=new FormData();form.append('model','whisper-1');form.append('response_format','verbose_json');form.append('temperature','0');form.append('timestamp_granularities[]','word');form.append('timestamp_granularities[]','segment');form.append('file',new Blob([bytes],{type:media.headers.get('content-type')||'application/octet-stream'}),asset.filename)
+ if(input.data.language)form.append('language',input.data.language)
  const response=await fetch('https://api.openai.com/v1/audio/transcriptions',{method:'POST',headers:{Authorization:`Bearer ${key}`},body:form,signal:AbortSignal.timeout(45000)})
  if(!response.ok)return NextResponse.json({error:response.status===429?'Limite ou saldo da API OpenAI indisponível. Confira sua conta.':response.status===401?'A chave OpenAI configurada não foi aceita.':'Não foi possível transcrever este arquivo.'},{status:502})
  const result=await response.json()
  const segments=z.array(z.object({start:z.number().nonnegative(),end:z.number().nonnegative(),text:z.string().max(5000)})).parse(result.segments)
  const words=z.array(z.object({start:z.number().nonnegative(),end:z.number().nonnegative(),word:z.string()})).parse(result.words || [])
  const language=typeof result.language==='string' ? result.language.trim().toLowerCase() : undefined
- const transcript={version:2,source:asset.storage_path,language,segments,words}
+ const transcript={version:2,source:asset.storage_path,language,requestedLanguage:input.data.language,segments,words}
  const {data:latest,error:readError}=await client.from('assets').select('metadata').eq('id',asset.id).single()
  if(readError)throw readError
  const {error:saveError}=await client.from('assets').update({metadata:{...latest.metadata,whisper_transcript:transcript}}).eq('id',asset.id)
