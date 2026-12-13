@@ -30,6 +30,7 @@ interface AssetLibraryProps {
   onNarrationAsset?: (asset: Asset) => void
   onSelectAsset?: (asset: Asset) => void
   onArchive?: (name: string, index: number) => Promise<string>
+  onVideoSequence?: (name: string) => Promise<string>
 }
 
 const UPLOAD_COPY: Record<AssetType, { title: string; text: string }> = {
@@ -39,7 +40,7 @@ const UPLOAD_COPY: Record<AssetType, { title: string; text: string }> = {
   asset: { title: 'Assets Extras', text: 'Biblioteca deste projeto, disponível em todas as sequências. Favorite uma imagem, GIF ou vídeo para usar nas barras de overlay.' },
 }
 
-export function AssetLibrary({ onPreviewMedia, dynamicImport, showUpload, setShowUpload, projectId, sequenceId, referencedAssetIds, onSelectAsset, onNarrationAsset, onArchive }: AssetLibraryProps) {
+export function AssetLibrary({ onPreviewMedia, dynamicImport, showUpload, setShowUpload, projectId, sequenceId, referencedAssetIds, onSelectAsset, onNarrationAsset, onArchive, onVideoSequence }: AssetLibraryProps) {
   const [fileDrag,setFileDrag]=useState(false)
   const [importing,setImporting]=useState(false)
   const dropController=useRef<AbortController|null>(null)
@@ -279,6 +280,7 @@ export function AssetLibrary({ onPreviewMedia, dynamicImport, showUpload, setSho
                 projectId={projectId}
                 type={showUpload}
                 onArchive={onArchive}
+                onVideoSequence={onVideoSequence}
                 onUpload={async (file, signal, archiveSequence) => {
                   const asset = await uploadAsset.mutateAsync({ project_id: projectId, type: showUpload, file, signal, sequenceId: archiveSequence || sequenceId })
                   if (archiveSequence) {

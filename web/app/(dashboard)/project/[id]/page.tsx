@@ -462,7 +462,11 @@ export default function ProjectPage({ params }: ProjectPageProps) {
           {/* Tab content */}
           <div className="flex-1 overflow-y-auto">
             {sidebarTab === 'assets' ? (
-              <AssetLibrary onPreviewMedia={asset => { setPreviewMedia(asset); setMonitorTab(asset ? 'media' : 'sequence') }} dynamicImport={dynamicImport} showUpload={showUpload} setShowUpload={setShowUpload} onArchive={async (name, index) => {
+              <AssetLibrary onVideoSequence={async name => {
+                const sequence = await tracks.createVideoSequence(name)
+                setOpenSequenceIds(ids => ids.includes(sequence) ? ids : [...ids, sequence])
+                return sequence
+              }} onPreviewMedia={asset => { setPreviewMedia(asset); setMonitorTab(asset ? 'media' : 'sequence') }} dynamicImport={dynamicImport} showUpload={showUpload} setShowUpload={setShowUpload} onArchive={async (name, index) => {
                 const sequence = await tracks.prepareArchive(name, index)
                 setOpenSequenceIds(ids => ids.includes(sequence) ? ids : [...ids, sequence])
                 return sequence

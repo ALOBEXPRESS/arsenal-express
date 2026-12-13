@@ -269,6 +269,15 @@ export function useTracks(projectId: string, subId: string) {
       })
       return { lane, index }
     },
+    createVideoSequence: async (name: string) => {
+      await flush(true)
+      const list = read()
+      const sequence = { ...emptySub(newClipId(), list.length), source_settings: sub.source_settings, name: name.replace(/\.[^.]+$/, '') }
+      list.push(sequence)
+      commitList(list)
+      await flush(true)
+      return sequence.id
+    },
     prepareArchive: async (name: string, index: number) => {
       await flush(true)
       const list = read()

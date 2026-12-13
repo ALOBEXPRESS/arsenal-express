@@ -10,6 +10,7 @@ interface AssetUploadProps {
   type: AssetType
   onUpload: (file: File, signal?: AbortSignal, sequenceId?: string) => Promise<void>
   onArchive?: (name: string, index: number) => Promise<string>
+  onVideoSequence?: (name: string) => Promise<string>
   /** Called once after the whole batch finishes */
   onComplete?: () => void
 }
@@ -28,12 +29,13 @@ const MAX_SIZES: Record<AssetType, number> = {
   asset: 50 * 1024 * 1024, // 50MB
 }
 
-export function AssetUpload({ projectId, type, onUpload, onArchive, onComplete }: AssetUploadProps) {
+export function AssetUpload({ projectId, type, onUpload, onArchive, onVideoSequence, onComplete }: AssetUploadProps) {
   const controller = useRef<AbortController | null>(null)
   useEffect(() => () => controller.current?.abort(), [])
   const [uploading, setUploading] = useState(false)
   const [uploadCount, setUploadCount] = useState({ current: 0, total: 0 })
   const [dragActive, setDragActive] = useState(false)
+  const [separateVideos, setSeparateVideos] = useState(false)
 
   const handleFiles = useCallback(
     async (files: FileList) => {
@@ -95,7 +97,8 @@ export function AssetUpload({ projectId, type, onUpload, onArchive, onComplete }
           }
           if (archive !== undefined && failedArchives.has(archive)) throw new Error('Não foi possível preparar a sequência deste arquivo.')
           if (batch.signal.aborted) return
-          await onUpload(file, batch.signal, archive === undefined ? undefined : targets.get(archive))
+          const target = archive === undefined && separateVideos && onVideoSequence ? await onVideoSequence(file.name) : archive === undefined ? undefined : targets.get(archive)
+          await onUpload(file, batch.signal, target)
         } catch (error) {
           if (batch.signal.aborted) return
           console.error(`Upload failed for ${file.name}:`, error)
@@ -120,7 +123,7 @@ export function AssetUpload({ projectId, type, onUpload, onArchive, onComplete }
         onComplete?.()
       }
     },
-    [type, onUpload, onArchive, onComplete]
+    [type, onUpload, onArchive, onVideoSequence, onComplete, separateVideos]
   )
 
   const handleDrop = useCallback(
