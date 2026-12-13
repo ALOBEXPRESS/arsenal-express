@@ -421,7 +421,7 @@ function avatarHTML(c, cls = '') {
   if (c.avatarBlobId) {
     const cached = blobUrls.get(c.avatarBlobId);
     inner = `<img data-blob="${esc(c.avatarBlobId)}" ${cached ? `src="${cached}"` : ''} alt="" draggable="false">`;
-  } else if (c.instagramPhoto || (c.avatarMode !== 'initials' && !failedAvatars.has(c.handleKey))) {
+  } else if (c.instagramPhoto || c.facebookPhoto || (c.avatarMode !== 'initials' && !failedAvatars.has(c.handleKey))) {
     inner = `<img src="${esc(httpUrl(c.instagramPhoto || c.facebookPhoto) || unavatarUrl(c.platform, c.username, c.avatarBust))}" alt="" loading="lazy" referrerpolicy="no-referrer" draggable="false" data-avatar="${esc(c.handleKey)}" data-initials="${esc(initials(c))}">`;
   } else {
     inner = `<span class="avatar-initials">${esc(initials(c))}</span>`;
@@ -535,7 +535,7 @@ const looksLikeVideo = (f) => (f.type || '').startsWith('video/') || /\.(mp4|m4v
 /* ---------------- Persistência de criadores e vídeos ---------------- */
 /** Salva o criador. Só insere novo com { create: true } — evita "ressuscitar" criador excluído. */
 async function readPublicProfile(platform, username) {
-  const profile = await panelRequest(platform === 'instagram' ? 'instagramProfile' : 'tiktokProfile', { id: username });
+  const profile = await panelRequest(platform + 'Profile', { id: username });
   return {
     displayName: profile.displayName || '',
     bio: profile.bio || '',
@@ -545,28 +545,9 @@ async function readPublicProfile(platform, username) {
     likes: parseCount(profile.likes),
     posts: parseCount(profile.posts),
     instagramPhoto: httpUrl(profile.photo),
+    facebookPhoto: httpUrl(profile.facebookPhoto),
     category: profile.category,
   };
-}
-
-async function fillFacebookProfile(c) {
-  if (c.platform !== 'facebook') return false;
-  const profile = await panelRequest('facebookProfile', { id: c.username });
-  const fields = {
-    displayName: profile.displayName,
-    facebookPhoto: profile.facebookPhoto,
-    followers: parseCount(profile.followers),
-    following: parseCount(profile.following),
-    category: profile.category,
-  };
-  let changed = false;
-  for (const [key, value] of Object.entries(fields)) {
-    if (value != null && value !== '' && (c[key] == null || c[key] === '')) {
-      c[key] = value;
-      changed = true;
-    }
-  }
-  return changed;
 }
 
 async function saveCreator(c, { silent = false, drawer = false, create = false, touch = true } = {}) {
@@ -1135,7 +1116,10 @@ const saveNotes = debounce((c) => saveCreator(c, { silent: true }), 500);
 const profileAttempts = new Set();
 function openDrawer(id, tab) {
   const c = getCreator(id); if (!c) return;
-  if (c.platform === 'instagram' && (c.followers == null || !c.instagramPhoto || c.following == null || !c.bio || !c.bioLink) && !profileAttempts.has(id)) {
+  const incomplete = c.platform === 'facebook'
+    ? !c.displayName || !c.facebookPhoto || c.followers == null || !c.category || c.following == null
+    : c.platform === 'instagram' && (c.followers == null || !c.instagramPhoto || c.following == null || !c.bio || !c.bioLink)
+  if (incomplete && !profileAttempts.has(id)) {
     profileAttempts.add(id);
     readPublicProfile(c.platform, c.username).then(async data => {
       const current = getCreator(id);
@@ -1301,7 +1285,7 @@ function drawerInfo(c) {
       ${c.platform === 'facebook' ? `
         <label class="field"><span class="label">Seguindo</span><input class="input" data-field="following" data-count value="${esc(c.following ?? '')}" inputmode="decimal"></label>
         <label class="field"><span class="label">Categoria</span><input class="input" data-field="category" value="${esc(c.category || '')}"></label>
-        <button type="button" class="btn btn-ghost" data-action="refresh-facebook">Buscar dados públicos do Facebook</button>
+        <button type="button" class="btn btn-ghost" data-action="refresh-public-profile">Buscar dados públicos do Facebook</button>
       ` : ''}
       <label class="field"><span class="label">Média de views</span><input class="input" data-field="avgViews" data-count value="${c.avgViews != null ? esc(fmtCount(c.avgViews)) : ''}" placeholder="Ex.: 40 mil" autocomplete="off" inputmode="decimal"></label>
       <div class="field span-2"><span class="label">Produtos que vende</span><div class="input chips-host" id="products-input"></div></div>
@@ -1596,7 +1580,7 @@ function openAddModal(prefill = '') {
     const key = handleKey(e.platform, e.username);
     const dup = S.creators.find((c) => c.handleKey === key);
     const details = st.publicProfile?.key === key ? st.publicProfile.data : null;
-    const fake = { id: 'preview', platform: e.platform, username: e.username, handleKey: key, avatarMode: 'unavatar', displayName: '', instagramPhoto: details?.instagramPhoto };
+    const fake = { id: 'preview', platform: e.platform, username: e.username, handleKey: key, avatarMode: 'unavatar', displayName: '', instagramPhoto: details?.instagramPhoto, facebookPhoto: details?.facebookPhoto };
     prev.innerHTML = `
       <div class="preview-card ${dup ? 'is-dup' : ''}">
         ${avatarHTML(dup || fake, 'avatar-xl')}
@@ -1634,7 +1618,7 @@ function openAddModal(prefill = '') {
     }
     renderPreview();
     const profile = effective();
-    if (['tiktok', 'instagram'].includes(profile?.platform)) {
+    if (['tiktok', 'instagram', 'facebook'].includes(profile?.platform)) {
       const data = await readPublicProfile(profile.platform, profile.username).catch(() => null);
       if (seq !== resolveSeq || !data) return;
       st.publicProfile = { key: handleKey(profile.platform, profile.username), data };
@@ -1709,13 +1693,12 @@ function openAddModal(prefill = '') {
     const key = handleKey(e.platform, e.username);
     if (S.creators.some((c) => c.handleKey === key)) { renderPreview(); return; }
     const c = newCreator({ platform: e.platform, username: e.username, sourceUrl: e.sourceUrl, tipo, status, niches: st.niches });
-    if (['tiktok', 'instagram'].includes(c.platform)) {
+    if (['tiktok', 'instagram', 'facebook'].includes(c.platform)) {
       const data = st.publicProfile?.key === key
         ? st.publicProfile.data
         : await readPublicProfile(c.platform, c.username).catch(() => null);
       if (data) Object.assign(c, data);
     }
-    await fillFacebookProfile(c).catch(() => false);
     try { await saveCreator(c, { silent: true, create: true }); } catch (err) { toast('Não foi possível salvar.', 'error'); console.error(err); return; }
     if (e.plain) { S.prefs.lastPlatform = e.platform; savePrefs(); }
     if (e.videoUrl && st.saveVideo) await addLinkVideo(c, e.videoUrl);
@@ -1952,28 +1935,13 @@ document.addEventListener('click', async (e) => {
   const c = id ? getCreator(id) : getCreator(S.openId);
   switch (a) {
     case 'refresh-public-profile':
-      if (!c || !['tiktok', 'instagram'].includes(c.platform)) return;
+      if (!c || !['tiktok', 'instagram', 'facebook'].includes(c.platform)) return;
       el.disabled = true;
       try {
         const data = await readPublicProfile(c.platform, c.username);
         const fields = Object.entries(data).filter(([key, value]) => value != null && value !== '' && (c[key] == null || c[key] === ''));
         if (fields.length) {
           Object.assign(c, Object.fromEntries(fields));
-          await saveCreator(c, { drawer: true });
-        } else {
-          toast('Nenhum dado novo disponível. Você pode preencher os campos manualmente.', 'warn');
-        }
-      } catch (error) {
-        console.error(error);
-      } finally {
-        el.disabled = false;
-      }
-      return;
-    case 'refresh-facebook':
-      if (!c || c.platform !== 'facebook') return;
-      el.disabled = true;
-      try {
-        if (await fillFacebookProfile(c)) {
           await saveCreator(c, { drawer: true });
         } else {
           toast('Nenhum dado novo disponível. Você pode preencher os campos manualmente.', 'warn');

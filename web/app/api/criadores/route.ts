@@ -104,7 +104,17 @@ export async function POST(request: Request) {
       url.pathname = '/' + input.id
     }
     try {
-      const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(5000), cache: 'no-store' })
+      const options = { redirect: 'manual', signal: AbortSignal.timeout(8000), cache: 'no-store' } as const
+      let response = await fetch(url, options)
+      for (let hop = 0; !instagram && hop < 3 && response.status >= 300 && response.status < 400; hop++) {
+        const location = response.headers.get('location')
+        if (!location) return Response.json({})
+        const target = new URL(location, response.url)
+        if (!['https://www.facebook.com', 'https://facebook.com', 'https://m.facebook.com'].includes(target.origin)
+          || target.username || target.password || /^\/(login|checkpoint|recover)([/.]|$)/i.test(target.pathname)) return Response.json({})
+        await response.body?.cancel()
+        response = await fetch(target, options)
+      }
       if (!response.ok) return instagram ? instagramEmbed(input.id) : Response.json({})
       const html = await response.text()
       const metadata = new Map<string, string>()
@@ -156,7 +166,8 @@ export async function POST(request: Request) {
         facebookPhoto: picture && /^https:\/\/[^/]+\.fbcdn\.net\//i.test(picture) ? picture : null,
         followers: count(/([\d.,]+(?:\s*(?:mil|mi|[km]))?)\s+(?:seguidores|followers)\b/i),
         following: count(/(?:seguindo|following)\s+([\d.,]+(?:\s*(?:mil|mi|[km]))?)/i),
-        category: metadata.get('profile:category')?.slice(0, 160),
+        category: metadata.get('profile:category')?.slice(0, 160)
+          || desc.match(/(?:falando sobre isso|talking about this)\.\s*([^.!?\n]{2,100})\.?$/i)?.[1]?.trim(),
       })
     } catch {
       return instagram ? instagramEmbed(input.id) : Response.json({})
