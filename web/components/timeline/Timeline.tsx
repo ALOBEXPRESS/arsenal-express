@@ -728,6 +728,55 @@ export function Timeline({
   useEffect(() => { setPps(null) }, [projectId, activeSub])
   const [tool,setTool] = useState<EditTool>('select')
   const scroller = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    let speed = 0
+    let frame = 0
+    let overTracks = false
+    function stop() {
+      cancelAnimationFrame(frame)
+      frame = 0
+      speed = 0
+      overTracks = false
+    }
+    function scroll() {
+      const el = scroller.current
+      if (!el || !speed) return stop()
+      el.scrollTop += speed
+      frame = requestAnimationFrame(scroll)
+    }
+    function drag(event: DragEvent) {
+      const el = scroller.current
+      if (!el || !event.dataTransfer?.types.includes(ASSET_MIME) || !(event.target instanceof Node) || !el.contains(event.target)) return stop()
+      overTracks = true
+      const bounds = el.getBoundingClientRect()
+      const edge = Math.min(36, bounds.height / 3)
+      const y = event.clientY - bounds.top
+      speed = Math.round(y < edge ? -8 * (1 - y / edge) : y > bounds.height - edge ? 8 * (1 - (bounds.height - y) / edge) : 0)
+      if (speed && !frame) frame = requestAnimationFrame(scroll)
+    }
+    function wheel(event: WheelEvent) {
+      const el = scroller.current
+      if (!overTracks || !el || !event.deltaY || event.ctrlKey) return
+      event.preventDefault()
+      el.scrollTop += event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? el.clientHeight : 1)
+    }
+    function leave(event: DragEvent) {
+      if (!event.relatedTarget) stop()
+    }
+    document.addEventListener('dragover', drag, true)
+    document.addEventListener('dragleave', leave, true)
+    document.addEventListener('wheel', wheel, {capture:true, passive:false})
+    document.addEventListener('drop', stop, true)
+    document.addEventListener('dragend', stop, true)
+    return () => {
+      stop()
+      document.removeEventListener('dragover', drag, true)
+      document.removeEventListener('dragleave', leave, true)
+      document.removeEventListener('wheel', wheel, true)
+      document.removeEventListener('drop', stop, true)
+      document.removeEventListener('dragend', stop, true)
+    }
+  }, [])
   const revealedSequence = useRef('')
   useEffect(()=>{
     if(isLoading || !scenes.length) return
