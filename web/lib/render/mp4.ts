@@ -30,13 +30,13 @@ import { barLayout } from '@/lib/sync/barLayout'
 import { mediaUrl } from '@/lib/storage/media'
 import type { Asset, NarrationSegment, AudioClip, OverlayClip } from '@/types/project'
 
-const videoFrames = new WeakMap<HTMLVideoElement, { input: Input; frames: ReturnType<CanvasSink['canvasesAtTimestamps']> | null; sink: CanvasSink }>()
+const videoFrames = new WeakMap<HTMLVideoElement, { input: Input; clampTime: (time: number) => number; frames: ReturnType<CanvasSink['canvasesAtTimestamps']> | null; sink: CanvasSink }>()
 
 /** Decode the requested frame; never capture a stale HTML video after a timer. */
 async function decodedFrame(video: HTMLVideoElement, time: number): Promise<CanvasImageSource> {
   const decoder = videoFrames.get(video)
   if (!decoder) throw new Error('Decodificador de vídeo indisponível.')
-  const frame = decoder.frames ? (await decoder.frames.next()).value : await decoder.sink.getCanvas(Math.max(0, Math.min(time, video.duration - 0.000001)))
+  const frame = decoder.frames ? (await decoder.frames.next()).value : await decoder.sink.getCanvas(decoder.clampTime(time))
   if (!frame) throw new Error(`Não foi possível decodificar o quadro em ${time.toFixed(3)}s.`)
   return frame.canvas
 }
@@ -234,6 +234,9 @@ async function preloadAssets(
       try {
         const track = await decoder.getPrimaryVideoTrack()
         if (!track || !await track.canDecode()) throw new Error(`Não foi possível decodificar ${asset.filename}.`)
+        const first = await track.getFirstTimestamp()
+        const end = await track.computeDuration()
+        const clampTime = (time: number) => Math.max(first, Math.min(time, end - 0.000001))
         const timestamps: number[] = []
         for (let frame = 0; frame < Math.ceil(input.duration * frameRate); frame++) {
           const time = frame / frameRate
@@ -241,19 +244,18 @@ async function preloadAssets(
           const scene = input.timeline.find(s => time >= s.start && time < s.start + s.duration)
             || (last && time >= last.start + last.duration ? last : undefined)
           if (!scene) continue
-          const clamp = (t: number) => Math.max(0, Math.min(t, media.duration - 0.000001))
           const transition = entrance(input, scene, time)
           const previous = transition?.previous
-          if (previous?.videoAsset?.id === asset.id) timestamps.push(clamp(previous.trim + Math.max(0, previous.duration - 0.000001) * previous.rate))
-          if (scene.videoAsset?.id === asset.id) timestamps.push(clamp(scene.trim + Math.min(time - scene.start, Math.max(0, scene.duration - 0.000001)) * scene.rate))
+          if (previous?.videoAsset?.id === asset.id) timestamps.push(clampTime(previous.trim + Math.max(0, previous.duration - 0.000001) * previous.rate))
+          if (scene.videoAsset?.id === asset.id) timestamps.push(clampTime(scene.trim + Math.min(time - scene.start, Math.max(0, scene.duration - 0.000001)) * scene.rate))
           for (const overlay of input.overlays) {
             if (overlay.asset_id === asset.id && time >= overlay.start && time < overlay.start + overlay.duration && overlay.kind === 'video') {
-              timestamps.push(clamp((overlay.in_point || 0) + (time - overlay.start) * overlay.speed))
+              timestamps.push(clampTime((overlay.in_point || 0) + (time - overlay.start) * overlay.speed))
             }
           }
         }
         const sink = new CanvasSink(track, { poolSize: 2 })
-        videoFrames.set(media, { input: decoder, sink, frames: frameRate > 0 ? sink.canvasesAtTimestamps(timestamps) : null })
+        videoFrames.set(media, { input: decoder, sink, clampTime, frames: frameRate > 0 ? sink.canvasesAtTimestamps(timestamps) : null })
       } catch (error) { decoder.dispose();cache.delete(asset.id);URL.revokeObjectURL(localUrl);throw error }
     }
   }
