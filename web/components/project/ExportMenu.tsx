@@ -201,6 +201,7 @@ export function ExportMenu({ projectTitle, timelines, activeSubId, settings, ext
       />
 
       <RenderSheet
+        transitionDuration={settings?.transition?.duration}
         outputFormat={outputFormat}
         open={renderOpen}
         onOpenChange={setRenderOpen}

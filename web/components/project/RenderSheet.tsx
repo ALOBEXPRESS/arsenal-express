@@ -14,6 +14,7 @@ import type { OutputFormat } from '@/types/project'
 import type { TimelineInput } from '@/lib/capcut/draft'
 
 interface RenderSheetProps {
+  transitionDuration?: number
   outputFormat?: OutputFormat
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -29,7 +30,7 @@ const PRESETS: Record<PresetKey, { label: string; width: number; height: number;
   '1080p': { label: '1080p (Full HD)', width: 1920, height: 1080, fps: 30 },
 }
 
-export function RenderSheet({ open, onOpenChange, projectTitle, timelines, activeSubId, outputFormat = 'auto' }: RenderSheetProps) {
+export function RenderSheet({ open, onOpenChange, projectTitle, timelines, activeSubId, transitionDuration, outputFormat = 'auto' }: RenderSheetProps) {
   const chosen = timelines.find((t) => t.id === activeSubId) || timelines[0]
 
   // Auto-detect format from first scene
@@ -51,12 +52,13 @@ export function RenderSheet({ open, onOpenChange, projectTitle, timelines, activ
   const [resultFilename, setResultFilename] = useState('')
 
   const renderInput = useMemo<RenderInput>(() => ({
+    transitionDuration,
     timeline: chosen?.timeline || [],
     narration: (chosen?.narration || []).map(n=>({...n,asset_id:n.asset.id})),
     audioClips: (chosen?.audioClips || []).map(({clip,asset})=>({...clip,asset})),
     overlays: [...(chosen?.overlays || []).map(({clip,asset})=>({...clip,asset})),...(chosen?.textOverlays || [])],
     duration: Math.max(...(chosen?.timeline || []).map(s=>s.start+s.duration),...(chosen?.narration || []).map(n=>n.start+n.duration),...(chosen?.audioClips || []).map(({clip})=>clip.start+clip.duration),0),
-  }),[chosen])
+  }),[chosen,transitionDuration])
   useEffect(()=>{setResultUrl(null)},[preset,chosen,outputFormat,open])
   useEffect(()=>()=>{if(resultUrl)URL.revokeObjectURL(resultUrl)},[resultUrl])
   if (!chosen) return null

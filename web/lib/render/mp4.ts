@@ -1,3 +1,6 @@
+import { transitionStyle } from '@/lib/sync/visual'
+import { normalizeTransition } from '@/lib/sync/presets'
+import { TRANSITION_DURATION } from '../timeline'
 import {sceneFilterCss} from '@/lib/sceneFilters'
 import {drawSceneEffects} from '@/lib/sceneEffects'
 import { pitchPreservedClip } from '@/lib/audio/preservePitch'
@@ -60,6 +63,7 @@ export interface RenderOptions {
 }
 
 export interface RenderInput {
+  transitionDuration?: number
   timeline: TimedScene[]
   narration: NarrationSegment[]
   audioClips: AudioClip[]
@@ -238,6 +242,9 @@ async function preloadAssets(
             || (last && time >= last.start + last.duration ? last : undefined)
           if (!scene) continue
           const clamp = (t: number) => Math.max(0, Math.min(t, media.duration - 0.000001))
+          const transition = entrance(input, scene, time)
+          const previous = transition?.previous
+          if (previous?.videoAsset?.id === asset.id) timestamps.push(clamp(previous.trim + Math.max(0, previous.duration - 0.000001) * previous.rate))
           if (scene.videoAsset?.id === asset.id) timestamps.push(clamp(scene.trim + Math.min(time - scene.start, Math.max(0, scene.duration - 0.000001)) * scene.rate))
           for (const overlay of input.overlays) {
             if (overlay.asset_id === asset.id && time >= overlay.start && time < overlay.start + overlay.duration && overlay.kind === 'video') {
@@ -391,6 +398,15 @@ async function drawImageWithFilters(
   ctx.drawImage(tempCanvas, x, y, width, height)
 }
 
+function entrance(input: RenderInput, scene: TimedScene, time: number) {
+  const duration = input.transitionDuration ?? TRANSITION_DURATION
+  const elapsed = time - scene.start
+  const type = normalizeTransition(scene.scene.transition_in)
+  if (type === 'cut' || elapsed < 0 || elapsed >= Math.min(duration, scene.duration)) return
+  const previous = input.timeline[input.timeline.indexOf(scene) - 1]
+  if (previous) return { previous, type, ...transitionStyle(type, elapsed / duration) }
+}
+
 async function renderFrame(
   ctx: OffscreenCanvasRenderingContext2D,
   input: RenderInput,
@@ -409,34 +425,52 @@ async function renderFrame(
     || (lastScene && time >= lastScene.start + lastScene.duration ? lastScene : undefined)
   if (!scene) return
 
-  const asset = scene.videoAsset || scene.imageAsset
-  if (!asset) return
+  const transition = entrance(input, scene, time)
+  async function drawLayer(scene: TimedScene, opacity: number, scale: number) {
+    const asset = scene.videoAsset || scene.imageAsset
+    if (!asset) return
 
-  const media = cache.get(asset.id)
-  if (!media) return
+    const media = cache.get(asset.id)
+    if (!media) return
 
-  // Calculate time within the scene
-  const sceneTime = Math.min(time - scene.start, Math.max(0, scene.duration - 0.000001))
-  const clipTime = scene.trim + sceneTime * scene.rate
+    // Calculate time within the scene
+    const sceneTime = Math.min(time - scene.start, Math.max(0, scene.duration - 0.000001))
+    const clipTime = scene.trim + sceneTime * scene.rate
 
-  const drawingMedia = media instanceof HTMLVideoElement ? await decodedFrame(media, clipTime) : media
+    const drawingMedia = media instanceof HTMLVideoElement ? await decodedFrame(media, clipTime) : media
 
-  // Apply animation (zoom, pan, etc.)
-  // Decode dimensions belong to this file; imported metadata may be absent or stale.
-  const nativeW = media instanceof HTMLVideoElement ? media.videoWidth : media.naturalWidth
-  const nativeH = media instanceof HTMLVideoElement ? media.videoHeight : media.naturalHeight
-  if (!(nativeW > 0 && nativeH > 0)) throw new Error(`Dimensões do arquivo indisponíveis: ${asset.filename}`)
-  const transform = calculateTransform(scene, sceneTime, width, height, nativeW, nativeH)
+    // Apply animation (zoom, pan, etc.)
+    // Decode dimensions belong to this file; imported metadata may be absent or stale.
+    const nativeW = media instanceof HTMLVideoElement ? media.videoWidth : media.naturalWidth
+    const nativeH = media instanceof HTMLVideoElement ? media.videoHeight : media.naturalHeight
+    if (!(nativeW > 0 && nativeH > 0)) throw new Error(`Dimensões do arquivo indisponíveis: ${asset.filename}`)
+    const transform = calculateTransform(scene, sceneTime, width, height, nativeW, nativeH)
 
-  ctx.save()
-  ctx.translate(transform.x + (transform.width * transform.scale) / 2, transform.y + (transform.height * transform.scale) / 2)
-  if (transform.rotation) ctx.rotate((transform.rotation * Math.PI) / 180)
-  ctx.scale(transform.scale, transform.scale)
-  ctx.filter = sceneFilterCss(scene.scene.metadata, height)
-  ctx.drawImage(drawingMedia, -transform.width / 2, -transform.height / 2, transform.width, transform.height)
-  ctx.restore()
+    ctx.save()
+    ctx.globalAlpha = opacity
+    ctx.translate(width / 2, height / 2)
+    ctx.scale(scale, scale)
+    ctx.translate(-width / 2, -height / 2)
+    ctx.save()
+    ctx.translate(transform.x + (transform.width * transform.scale) / 2, transform.y + (transform.height * transform.scale) / 2)
+    if (transform.rotation) ctx.rotate((transform.rotation * Math.PI) / 180)
+    ctx.scale(transform.scale, transform.scale)
+    ctx.filter = sceneFilterCss(scene.scene.metadata, height)
+    ctx.drawImage(drawingMedia, -transform.width / 2, -transform.height / 2, transform.width, transform.height)
+    ctx.restore()
 
-  drawSceneEffects(ctx, width, height, scene.scene.metadata)
+    drawSceneEffects(ctx, width, height, scene.scene.metadata)
+    ctx.restore()
+  }
+  if (transition) await drawLayer(transition.previous, 1, transition.outScale)
+  await drawLayer(scene, transition?.incoming ?? 1, transition?.inScale ?? 1)
+  if (transition?.flash) {
+    ctx.save()
+    ctx.globalAlpha = transition.flash
+    ctx.fillStyle = transition.type === 'flash_branco' ? '#fff' : '#000'
+    ctx.fillRect(0, 0, width, height)
+    ctx.restore()
+  }
 
   // Draw overlays (images, videos, text)
   for (const overlay of input.overlays) {
@@ -719,7 +753,8 @@ export function createExportPreview() {
     async draw(input: RenderInput, canvas: HTMLCanvasElement, time: number, width: number, height: number, signal: AbortSignal) {
       const last = input.timeline[input.timeline.length - 1]
       const scene = input.timeline.find(s => time >= s.start && time < s.start+s.duration) || last
-      const visible = { ...input, timeline: scene ? [scene] : [], overlays: input.overlays.filter(o => time >= o.start && time < o.start+o.duration) }
+      const previous = scene && entrance(input, scene, time)?.previous
+      const visible = { ...input, timeline: previous && scene ? [previous, scene] : scene ? [scene] : [], overlays: input.overlays.filter(o => time >= o.start && time < o.start+o.duration) }
       await preloadAssets(visible, cache, 0, signal)
       if (signal.aborted) return
       const frame = new OffscreenCanvas(width,height)
