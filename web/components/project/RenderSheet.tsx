@@ -166,9 +166,9 @@ export function RenderSheet({ open, onOpenChange, projectTitle, timelines, activ
 
           {/* Error alert */}
           {error && (
-            <Alert variant="destructive">
+            <Alert className="border-red-500/50 bg-red-950 text-red-100">
               <AlertCircle className="h-4 w-4" />
-              <AlertDescription>{error}</AlertDescription>
+              <AlertDescription className="text-red-100">{error}</AlertDescription>
             </Alert>
           )}
 

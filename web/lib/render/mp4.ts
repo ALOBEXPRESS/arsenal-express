@@ -37,8 +37,29 @@ async function decodedFrame(video: HTMLVideoElement, time: number): Promise<Canv
   const decoder = videoFrames.get(video)
   if (!decoder) throw new Error('Decodificador de vídeo indisponível.')
   const frame = decoder.frames ? (await decoder.frames.next()).value : await decoder.sink.getCanvas(decoder.clampTime(time))
-  if (!frame) throw new Error(`Não foi possível decodificar o quadro em ${time.toFixed(3)}s.`)
-  return frame.canvas
+  if (frame) return frame.canvas
+
+  // The browser may have a displayable frame even when the sample sink returns null.
+  const target = Math.max(0, Math.min(time, video.duration - 0.000001))
+  if (video.seeking || Math.abs(video.currentTime - target) > 0.000001) {
+    await new Promise<void>((resolve, reject) => {
+      const finish = (error?: Error) => {
+        clearTimeout(timeout)
+        video.removeEventListener('seeked', ready)
+        video.removeEventListener('error', failed)
+        if (error) reject(error)
+        else resolve()
+      }
+      const ready = () => finish()
+      const failed = () => finish(new Error('Não foi possível ler o quadro do vídeo.'))
+      const timeout = setTimeout(failed, 10000)
+      video.addEventListener('seeked', ready)
+      video.addEventListener('error', failed)
+      video.currentTime = target
+    })
+  }
+  if (video.readyState < 2) throw new Error('O navegador não conseguiu abrir o quadro do vídeo.')
+  return video
 }
 
 export interface RenderOptions {
