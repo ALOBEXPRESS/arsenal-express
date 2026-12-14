@@ -137,7 +137,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
     if (project) setMonitorRight(project.settings?.monitor_side === 'right')
   }, [id, project?.id, project?.settings?.monitor_side])
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
-  const [timelineHeight, setTimelineHeight] = useState(230)
+  const [timelineHeight, setTimelineHeight] = useState(300)
   const [inspectorHeight, setInspectorHeight] = useState(400) // Initial height in pixels
   const [isResizing, setIsResizing] = useState(false)
   const [inspectorCollapsed, setInspectorCollapsed] = useState(false) // New state for Inspector collapse
