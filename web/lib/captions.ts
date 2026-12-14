@@ -20,8 +20,12 @@ export function sequenceCaptionSources(videos:CaptionSource[],narration:CaptionS
  return [...narration,...uncovered].sort((a,b)=>a.start-b.start)
 }
 export function captionCues(segments:TranscriptSegment[],source:CaptionSource,end:number,words?:{start:number;end:number;word:string}[]){
- if(words?.length){
-  const visible=words.filter(word=>word.end>word.start && word.end>source.offset && word.start<source.offset+source.duration*source.rate && word.word.trim())
+ // Use precise timings only when they cover the complete segment transcript.
+ const timedWords=words?.filter(word=>word.end>word.start && word.word.trim())
+ const tokens=(text:string)=>text.toLowerCase().match(/[\p{L}\p{N}]+/gu)?.join(' ') ?? ''
+ const segmentText=segments.map(segment=>segment.text).join(' ')
+ if(timedWords?.length && (!segmentText.trim() || tokens(timedWords.map(word=>word.word).join(' '))===tokens(segmentText))){
+  const visible=timedWords.filter(word=>word.end>word.start && word.end>source.offset && word.start<source.offset+source.duration*source.rate && word.word.trim())
   const result:{start:number;duration:number;text:string}[]=[]
   for(let i=0;i<visible.length;i+=7){
    const group=visible.slice(i,i+7)
