@@ -57,7 +57,7 @@ export function RenderSheet({ open, onOpenChange, projectTitle, timelines, activ
     overlays: [...(chosen?.overlays || []).map(({clip,asset})=>({...clip,asset})),...(chosen?.textOverlays || [])],
     duration: Math.max(...(chosen?.timeline || []).map(s=>s.start+s.duration),...(chosen?.narration || []).map(n=>n.start+n.duration),...(chosen?.audioClips || []).map(({clip})=>clip.start+clip.duration),0),
   }),[chosen])
-  useEffect(()=>{setResultUrl(null)},[preset,chosen,outputFormat])
+  useEffect(()=>{setResultUrl(null)},[preset,chosen,outputFormat,open])
   useEffect(()=>()=>{if(resultUrl)URL.revokeObjectURL(resultUrl)},[resultUrl])
   if (!chosen) return null
 
@@ -196,13 +196,13 @@ export function RenderSheet({ open, onOpenChange, projectTitle, timelines, activ
           )}
 
           {/* Render button */}
-          <Button onClick={handleRender} disabled={rendering} className="h-12 w-full text-base font-medium">
+          <Button onClick={resultUrl ? () => onOpenChange(false) : handleRender} disabled={rendering} className="h-12 w-full text-base font-medium">
             {rendering ? (
               <>
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                 Renderizando...
               </>
-            ) : (
+            ) : resultUrl ? 'Fechar' : (
               <>
                 <Video className="mr-2 h-4 w-4" />
                 Renderizar e Baixar
