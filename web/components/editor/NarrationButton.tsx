@@ -200,7 +200,7 @@ export function NarrationButton({ onGenerated, projectId, sequenceId, tracks, ti
     try { localStorage.setItem(promptStorageKey, value) } catch {}
   }
   const [seconds,setSeconds]=useState(60)
-  const [musicAccount,setMusicAccount]=useState('daydream')
+  const [musicAccount,setMusicAccount]=useState('musicapi')
   const musicProviders = { elevenlabs: 'ElevenLabs', google: 'Google · Lyria', daydream: 'Daydream', musicapi: 'MusicAPI' }
   const provider = musicAccount.split(':')[0]
   const musicTooLong = provider === 'daydream' && Array.from(prompt.trim()).length > 400
@@ -220,9 +220,16 @@ export function NarrationButton({ onGenerated, projectId, sequenceId, tracks, ti
       if (!response.headers.get('content-type')?.startsWith('audio/')) throw Error('O servidor respondeu sem um arquivo de áudio. Confira o histórico do provedor.')
       const file=new File([await response.blob()],response.headers.get('Content-Type')?.includes('audio/mp4') ? 'Música instrumental.m4a' : 'Música instrumental.mp3',{type:response.headers.get('Content-Type') || 'audio/mpeg'})
       const asset=await upload.mutateAsync({project_id:projectId,sequenceId,type:'audio',file,signal:controller.signal})
-      const clipId = crypto.randomUUID()
-      tracks.addAudio({id:clipId,asset_id:asset.id,start:0,duration:Math.min(seconds,asset.duration||seconds),volume:0.3,speed:1})
-      await tracks.flush()
+      const length = Number(asset.duration_seconds ?? asset.duration)
+      if (!Number.isFinite(length) || length <= 0) throw Error('A música foi salva na biblioteca, mas não foi possível medir sua duração.')
+      const end = sequenceDuration > 0 ? sequenceDuration : length
+      const clips = Array.from({ length: Math.ceil(end / length) }, (_, index) => ({
+        id: crypto.randomUUID(), asset_id: asset.id, start: index * length,
+        duration: Math.min(length, end - index * length), volume: 0.3, speed: 1,
+      }))
+      const clipId = clips[0].id
+      tracks.replaceAudioParts([], clips)
+      await tracks.flush(true)
       setMusicOpen(false)
       onGenerated(`audio:${clipId}`)
       toast.success('Música adicionada à faixa Áudio.')
@@ -238,7 +245,7 @@ export function NarrationButton({ onGenerated, projectId, sequenceId, tracks, ti
           <label className="min-w-0 text-sm">Provedor
             <select className={fieldStyle} value={provider} onChange={e=>setMusicAccount(e.target.value)}>
               {Object.entries(musicProviders).map(([id,name])=>{
-                const disabled = id === 'google' || id === 'elevenlabs'
+                const disabled = id !== 'musicapi'
                 return <option key={id} value={id} disabled={disabled}>{name}{disabled ? ' · Indisponível' : ''}</option>
               })}
             </select>

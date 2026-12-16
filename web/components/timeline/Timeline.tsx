@@ -1192,6 +1192,11 @@ export function Timeline({
   const boundaryTime = (index: number) =>
     index < timeline.length ? timeline[index].start : totalDuration(timeline)
 
+  const audioDropTime = (time: number, assetId?: string) => {
+    const ends = regularAudioClips.filter(clip => clip.asset_id === assetId).map(clip => clip.start + clip.duration)
+    const nearEnd = ends.find(end => Math.abs(time - end) * scale <= 10)
+    return magnetEnabled && nearEnd !== undefined ? nearEnd : time
+  }
   const addAudioClip = (asset: Asset, start: number) => {
     const clip: AudioClip = {
       id: newClipId(),
@@ -1326,7 +1331,7 @@ export function Timeline({
     const isAudio = dragAsset?.type === 'audio'
     const effectiveLane: Lane = isAsset && isAudio ? (lane === 'narration' ? 'narration' : 'audio') : lane === 'narration' ? 'main' : lane
     const target =
-      effectiveLane === 'narration' ? narrationEndT : isAsset && isAudio ? 0 : isScene || effectiveLane === 'main' ? boundaryTime(insertIndexAt(t)) : t
+      effectiveLane === 'narration' ? narrationEndT : isAsset && isAudio ? audioDropTime(t, dragAsset?.id) : isScene || effectiveLane === 'main' ? boundaryTime(insertIndexAt(t)) : t
     if (dropHint?.lane !== effectiveLane || Math.abs((dropHint?.time ?? -1) - target) > 1e-3) setDropHint({ lane: effectiveLane, time: target })
   }
 
@@ -1356,7 +1361,7 @@ export function Timeline({
     // Media from the library
     const asset = assetById.get(e.dataTransfer.getData(ASSET_MIME)) || dragAsset
     if (!asset) return
-    if (asset.type === 'audio') return lane === 'narration' ? appendNarration(asset) : addAudioClip(asset, 0)
+    if (asset.type === 'audio') return lane === 'narration' ? appendNarration(asset) : addAudioClip(asset, audioDropTime(t, asset.id))
     if (lane === 'audio') {
       toast.info('Essa faixa é só de áudio', { description: 'Solte vídeos e imagens na faixa Mídia ou Sobreposição.' })
       return
@@ -1694,6 +1699,26 @@ export function Timeline({
   }, [cutHistory, cutHistoryIndex, scenes, patchScene, splitScene, undoSplit.isPending, projectId, select, deleteScene, selection, insertScene.isPending, tracks])
 
   const sceneClipboard = useRef<{ projectId: string; scene: Scene } | null>(null)
+  const audioClipboard = useRef<{ projectId: string; clip: AudioClip } | null>(null)
+  const copyAudio = useCallback(() => {
+    const clip = selection?.kind === 'audio' && audioClips.find(c => c.id === selection.id)
+    if (!clip) return false
+    sceneClipboard.current = null
+    audioClipboard.current = { projectId, clip: structuredClone(clip) }
+    toast.success('Áudio copiado')
+    return true
+  }, [audioClips, selection, projectId])
+  const pasteAudio = useCallback(() => {
+    const copied = audioClipboard.current
+    if (!copied || copied.projectId !== projectId) return false
+    const anchor = selection?.kind === 'audio' && audioClips.find(c => c.id === selection.id)
+    const start = Math.max(usePlayhead.getState().time, anchor ? anchor.start + anchor.duration : 0)
+    const clip = { ...copied.clip, id: newClipId(), start }
+    tracks.addAudio(clip)
+    select({ kind: 'audio', id: clip.id })
+    toast.success('Áudio duplicado')
+    return true
+  }, [projectId, audioClips, selection, tracks, select])
   const pastingScene = useRef(false)
   const pasteScene = useCallback(async () => {
     const copied = sceneClipboard.current
@@ -1749,9 +1774,13 @@ export function Timeline({
           return
         }
       }
+      if ((e.ctrlKey || e.metaKey) && ((key === 'c' && copyAudio()) || (key === 'v' && pasteAudio()))) {
+        e.preventDefault()
+        return
+      }
       if ((e.ctrlKey || e.metaKey) && key === 'c' && selection?.kind === 'scene') {
         const scene = scenes.find(item => item.id === selection.id)
-        if (scene) { e.preventDefault(); sceneClipboard.current = { projectId, scene: structuredClone(scene) }; toast.success('Cena copiada') }
+        if (scene) { e.preventDefault(); audioClipboard.current = null; sceneClipboard.current = { projectId, scene: structuredClone(scene) }; toast.success('Cena copiada') }
         return
       }
       if ((e.ctrlKey || e.metaKey) && key === 'v' && sceneClipboard.current?.projectId === projectId) {
@@ -1783,7 +1812,7 @@ export function Timeline({
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [handleSplitAtPlayhead, handleUndo, handleRedo, fps, onSeek, timeline, total, selection, scenes, onEditScene, selectAllScenes, projectId, pasteScene])
+  }, [handleSplitAtPlayhead, handleUndo, handleRedo, fps, onSeek, timeline, total, selection, scenes, onEditScene, selectAllScenes, projectId, copyAudio, pasteAudio, pasteScene])
 
   useEffect(() => {
     function edit(event: Event) {
@@ -1793,14 +1822,15 @@ export function Timeline({
         case 'Refazer': void handleRedo(); break
         case 'Cortar': void handleSplitAtPlayhead(); break
         case 'Copiar': {
+          if (copyAudio()) break
           const scene = selection?.kind === 'scene' && scenes.find(item => item.id === selection.id)
           if (scene) {
-            sceneClipboard.current = { projectId, scene: structuredClone(scene) }
+            audioClipboard.current = null; sceneClipboard.current = { projectId, scene: structuredClone(scene) }
             toast.success('Cena copiada')
           }
           break
         }
-        case 'Colar': if (sceneClipboard.current?.projectId === projectId) void pasteScene(); break
+        case 'Colar': if (!pasteAudio() && sceneClipboard.current?.projectId === projectId) void pasteScene(); break
         case 'Selecionar tudo': if (timeline.length) selectAllScenes(timeline[0].scene.id); break
         case 'Remover':
         case 'Excluir': removeSelected(); break
@@ -1808,7 +1838,7 @@ export function Timeline({
     }
     window.addEventListener('editor:edit', edit)
     return () => window.removeEventListener('editor:edit', edit)
-  }, [busy, handleUndo, handleRedo, handleSplitAtPlayhead, selection, scenes, projectId, pasteScene, timeline, selectAllScenes, removeSelected])
+  }, [busy, handleUndo, handleRedo, handleSplitAtPlayhead, selection, scenes, projectId, copyAudio, pasteAudio, pasteScene, timeline, selectAllScenes, removeSelected])
 
   return (
     <div className="flex h-full flex-col bg-surface-1">
