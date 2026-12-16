@@ -364,7 +364,12 @@ function InspectorSingle({ projectId, scenes, assets, narrationTrack, tracks, on
           <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 py-4">
           {isVideo && (
             <Group title="Vídeo">
-              <button type="button" aria-pressed={!!hold} onClick={() => setHold(hold ? 0 : 2)}
+              <button type="button" aria-pressed={!!hold} onClick={() => {
+                  if (hold) setHold(0)
+                  else window.dispatchEvent(new CustomEvent('editor:freeze-frame', {
+                    detail: { projectId, subId: tracks.sub.id, sceneId: scene.id, time: usePlayhead.getState().time },
+                  }))
+                }}
                 className="flex w-full items-center justify-center gap-2 rounded-lg border border-border px-2 py-2 text-xs hover:bg-surface-3 aria-pressed:border-primary aria-pressed:text-primary">
                 <Snowflake className="h-4 w-4" /> {hold ? 'Descongelar quadro' : 'Congelar quadro'}
               </button>

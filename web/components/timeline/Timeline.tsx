@@ -43,7 +43,7 @@ import { newClipId, type Tracks } from '@/lib/hooks/useTracks'
 import { useSFXManifest } from '@/hooks/useSFXManifest'
 import { Button } from '@/components/ui/button'
 import { confirmDialog, isConfirmOpen } from '@/components/ui/confirm'
-import { freezePatch, sliceHold, frameHold, motionTime, buildTimeline, totalDuration, formatTime, formatTimecode, formatClock, type TimedScene } from '@/lib/timeline'
+import { sourceTimeAt, sliceHold, frameHold, motionTime, buildTimeline, totalDuration, formatTime, formatTimecode, formatClock, type TimedScene } from '@/lib/timeline'
 import { normalizeAnimation, normalizeTransition, ANIMATION_BY_ID, TRANSITION_BY_ID } from '@/lib/sync/presets'
 import { usePlayhead } from '@/lib/stores/playhead'
 import { useDragAsset, ASSET_MIME } from '@/lib/stores/drag'
@@ -54,6 +54,7 @@ import { splitSceneData } from '@/lib/sync/splitScene'
 import { LOOK_BY_ID, LOOKS, matchesLook } from '@/lib/sync/adjust'
 import { cn } from '@/lib/utils'
 import { useUploadAsset } from '@/lib/hooks/useAssets'
+import { mediaUrl } from '@/lib/storage/media'
 import { extractSceneAudio } from '@/lib/audio/extractSceneAudio'
 import { narrationLane, narrationLaneName } from '@/lib/audio/narrationLanes'
 import { useMusicDucking } from '@/lib/hooks/useMusicDucking'
@@ -460,7 +461,7 @@ function ClipBlock({ loadingMedia, item, snapTo = [], pps, active, selected, dra
         {item.videoAsset && <ContextMenu.Item
           className="flex cursor-pointer items-center gap-2 rounded px-3 py-2 text-sm outline-none focus:bg-surface-3"
           onSelect={() => onFreeze(menuTime.current)}>
-          <Snowflake className="h-4 w-4" aria-hidden />{hold ? 'Descongelar quadro' : 'Congelar quadro'}
+          <Snowflake className="h-4 w-4" aria-hidden />Congelar quadro
         </ContextMenu.Item>}
         <ContextMenu.Item disabled={!item.videoAsset || exportingAudio}
           className="flex cursor-pointer items-center gap-2 rounded px-3 py-2 text-sm outline-none focus:bg-surface-3 data-[disabled]:opacity-50"
@@ -1750,6 +1751,94 @@ export function Timeline({
     } finally { pastingScene.current = false }
   }, [projectId, busy, insertScene, patchScene, selection, scenes, subId, select])
 
+  const freezing = useRef(false)
+  const freezeScene = useCallback(async (item: TimedScene, time: number) => {
+    if (freezing.current || !item.videoAsset) return
+    if (frameHold(item.scene, item.duration)) { toast.info('Remova o congelamento anterior antes de criar uma nova cena.'); return }
+    freezing.current = true
+    let right: Scene | undefined
+    let uploaded = false
+    try {
+      await patchScene.flush(true)
+      const response = await fetch(await mediaUrl(item.videoAsset))
+      if (!response.ok) throw new Error('Não foi possível carregar o vídeo.')
+      const url = URL.createObjectURL(await response.blob())
+      let file: File
+      try {
+        const video = document.createElement('video')
+        video.preload = 'auto'
+        video.muted = true
+        video.src = url
+        await new Promise<void>((resolve, reject) => {
+          video.onloadeddata = () => resolve()
+          video.onerror = () => reject(new Error('Não foi possível abrir o vídeo.'))
+        })
+        const point = Math.max(0, Math.min(item.duration, time - item.start))
+        const target = Math.max(0, Math.min(sourceTimeAt(item, point), video.duration - 0.001))
+        if (Math.abs(video.currentTime - target) > 0.001) {
+          await new Promise<void>((resolve, reject) => {
+            video.onseeked = () => resolve()
+            video.onerror = () => reject(new Error('Não foi possível acessar o quadro.'))
+            video.currentTime = target
+          })
+        }
+        const canvas = document.createElement('canvas')
+        canvas.width = video.videoWidth
+        canvas.height = video.videoHeight
+        const context = canvas.getContext('2d')
+        if (!context || !canvas.width || !canvas.height) throw new Error('Não foi possível capturar o quadro.')
+        context.drawImage(video, 0, 0)
+        const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'))
+        if (!blob) throw new Error('Não foi possível criar a imagem do quadro.')
+        file = new File([blob], 'Quadro congelado.png', { type: 'image/png' })
+      } finally {
+        URL.revokeObjectURL(url)
+      }
+      const asset = await uploadAsset.mutateAsync({ project_id: projectId, sequenceId: subId, type: 'image', file })
+      uploaded = true
+      const point = Math.max(0, Math.min(item.duration, time - item.start))
+      const middle = point > 0.001 && point < item.duration - 0.001
+      if (middle) {
+        right = await splitScene.mutateAsync({ projectId, scenes, scene: item.scene, index: item.index, point, duration: item.duration, trim: item.trim, rate: item.rate })
+      }
+      const updated = right ? [...scenes.slice(0, item.index + 1), right, ...scenes.slice(item.index + 1)] : scenes
+      const position = middle || point >= item.duration - 0.001 ? item.index + 1 : item.index
+      const metadata: Record<string, unknown> = { ...item.scene.metadata, sub: subId, freeze_frame: null, volume: 0 }
+      delete metadata.trim
+      delete metadata.trim_end
+      delete metadata.speed
+      const created = await insertScene.mutateAsync({
+        projectId, scenes: updated, index: position,
+        input: { narration_text: 'Quadro congelado', media_type: 'still_image', image_asset_id: asset.id,
+          audio_duration: 2, animation_type: 'none', transition_in: 'cut', generated_in_flow: false, metadata },
+      })
+      select({ kind: 'scene', id: created.id })
+      onSeek(item.start + (middle ? point : position === item.index ? 0 : item.duration))
+      toast.success('Quadro congelado adicionado como nova cena.')
+    } catch (error) {
+      if (right) {
+        try { await undoSplit.mutateAsync({ projectId, original: item.scene, rightId: right.id }) }
+        catch { toast.error('Não foi possível restaurar a divisão. Confira as cenas na timeline.') }
+      }
+      toast.error('Não foi possível congelar o quadro.', {
+        description: (error instanceof Error ? error.message : 'Tente novamente.') + (uploaded ? ' A imagem capturada ficou na biblioteca.' : ''),
+      })
+    } finally {
+      freezing.current = false
+    }
+  }, [projectId, subId, scenes, patchScene, uploadAsset, splitScene, undoSplit, insertScene, select, onSeek])
+
+  useEffect(() => {
+    const handle = (event: Event) => {
+      const detail = (event as CustomEvent<{projectId: string; subId: string; sceneId: string; time: number}>).detail
+      if (detail.projectId !== projectId || detail.subId !== subId) return
+      const item = timeline.find(scene => scene.scene.id === detail.sceneId)
+      if (item) void freezeScene(item, detail.time)
+    }
+    window.addEventListener('editor:freeze-frame', handle)
+    return () => window.removeEventListener('editor:freeze-frame', handle)
+  }, [projectId, subId, timeline, freezeScene])
+
   // Keyboard shortcuts for undo/redo and split
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -2367,14 +2456,7 @@ export function Timeline({
                       onEdit={() => onEditScene?.(item.scene)}
                       onDelete={() => void removeScene(item.scene, item.index)}
                       exportingAudio={exportingAudio}
-                      onFreeze={time => {
-                        const patch = freezePatch(item, time, frameHold(item.scene, item.duration) ? 0 : 2)
-                        const edits = buildScenePropertyEdits([item.scene], [item.scene.id], patch)
-                        window.dispatchEvent(new CustomEvent('scene-properties-edit', { detail: { projectId, subId, edits } }))
-                        for (const edit of edits) patchScene(edit.id, edit.after)
-                        select({ kind: 'scene', id: item.scene.id })
-                        onSeek(item.start + (patch.metadata?.freeze_frame?.start ?? 0))
-                      }}
+                      onFreeze={time => void freezeScene(item, time)}
                       onExportAudio={() => void exportSceneAudio(item)}
                       onDragStart={(e) => {
                         setDraggedScene(item.index)
