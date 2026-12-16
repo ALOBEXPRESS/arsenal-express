@@ -19,32 +19,57 @@ export function sequenceCaptionSources(videos:CaptionSource[],narration:CaptionS
  })
  return [...narration,...uncovered].sort((a,b)=>a.start-b.start)
 }
-export function captionCues(segments:TranscriptSegment[],source:CaptionSource,end:number,words?:{start:number;end:number;word:string}[]){
- // Use precise timings only when they cover the complete segment transcript.
- const timedWords=words?.filter(word=>word.end>word.start && word.word.trim())
- const tokens=(text:string)=>text.toLowerCase().match(/[\p{L}\p{N}]+/gu)?.join(' ') ?? ''
- const segmentText=segments.map(segment=>segment.text).join(' ')
- if(timedWords?.length && (!segmentText.trim() || tokens(timedWords.map(word=>word.word).join(' '))===tokens(segmentText))){
-  const visible=timedWords.filter(word=>word.end>word.start && word.end>source.offset && word.start<source.offset+source.duration*source.rate && word.word.trim())
-  const result:{start:number;duration:number;text:string}[]=[]
-  for(let i=0;i<visible.length;i+=7){
-   const group=visible.slice(i,i+7)
-   const start=Math.max(source.start,source.start+(group[0].start-source.offset)/source.rate)
-   const stop=Math.min(end,source.start+source.duration,source.start+(group[group.length-1].end-source.offset)/source.rate)
-   if(stop>start)result.push({start,duration:stop-start,text:group.map(w=>w.word.trim()).join(' ')})
-  }
-  return result
- }
+type TimedWord = {start:number;end:number;word:string}
+const normalize = (text:string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'')
+const sentenceEnd = /[.!?…]["'»”’)]*$/u
 
- return segments.flatMap(segment=>{
- const words=segment.text.trim().split(/\s+/).filter(Boolean),cues:{start:number;duration:number;text:string}[]=[]
- if(segment.end<=segment.start||!words.length||source.rate<=0)return cues
- for(let i=0;i<words.length;i+=7){
- const from=segment.start+(segment.end-segment.start)*i/words.length,to=segment.start+(segment.end-segment.start)*Math.min(i+7,words.length)/words.length
- const start=Math.max(source.start,source.start+(from-source.offset)/source.rate),stop=Math.min(end,source.start+source.duration,source.start+(to-source.offset)/source.rate)
- if(stop>start)cues.push({start,duration:stop-start,text:words.slice(i,i+7).join(' ')})
- }return cues
- })
+export function captionCues(segments:TranscriptSegment[],source:CaptionSource,end:number,words:TimedWord[]=[]){
+ const cues:{start:number;duration:number;text:string}[]=[]
+ if(source.rate<=0)return cues
+ const timed=words.filter(w=>w.end>w.start && w.word.trim())
+ const aligned:TimedWord[]=[]
+ let cursor=0
+ for(const segment of segments){
+  if(segment.end<=segment.start)continue
+  const text=segment.text.trim().split(/\s+/).filter(Boolean)
+  let pending=0, anchor=segment.start
+  function fill(until:number,stop:number){
+   const count=until-pending
+   for(let j=0;j<count;j++)aligned.push({word:text[pending+j],start:anchor+(stop-anchor)*j/count,end:anchor+(stop-anchor)*(j+1)/count})
+  }
+  while(cursor<timed.length && timed[cursor].end<=segment.start-0.1)cursor++
+  for(let i=0;i<text.length;i++){
+   let match=cursor
+   while(match<timed.length && match<cursor+8 && timed[match].start<segment.end && normalize(timed[match].word)!==normalize(text[i]))match++
+   const w=timed[match]
+   if(!w || match>=cursor+8 || w.start>=segment.end || w.end<=segment.start || normalize(w.word)!==normalize(text[i]))continue
+   fill(i,Math.max(anchor,w.start))
+   aligned.push({...w,word:text[i]})
+   cursor=match+1
+   pending=i+1
+   anchor=w.end
+  }
+  fill(text.length,Math.max(anchor,segment.end))
+ }
+ const speech=aligned.length?aligned:timed.map(w=>({...w}))
+ const last=speech[speech.length-1]
+ if(last && /[\p{L}\p{N}]$/u.test(last.word))last.word+='.'
+ let group:TimedWord[]=[]
+ function flush(){
+  if(!group.length)return
+  const start=Math.max(source.start,source.start+(group[0].start-source.offset)/source.rate)
+  const stop=Math.min(end,source.start+source.duration,source.start+(group[group.length-1].end-source.offset)/source.rate)
+  if(stop>start)cues.push({start,duration:stop-start,text:group.map(w=>w.word.trim()).join(' ')})
+  group=[]
+ }
+ for(const w of speech){
+  if(w.end<=source.offset || w.start>=source.offset+source.duration*source.rate)continue
+  if(group.length && (w.start-group[group.length-1].end>=0.55 || group.length>=7))flush()
+  group.push(w)
+  if(sentenceEnd.test(w.word))flush()
+ }
+ flush()
+ return cues
 }
 export function captionOverlay(cue:{start:number;duration:number;text:string}):OverlayClip{
  return {id:crypto.randomUUID(),auto_caption:true,asset_id:'',kind:'text',start:cue.start,duration:cue.duration,text_content:cue.text,x:0,y:-0.6,scale:1,opacity:1,speed:1,volume:0,text_style:{font_family:'Arial',font_size:48,font_weight:'bold',color:'#FFFFFF',alignment:'center',background_color:'#000000',background_opacity:0.65}}

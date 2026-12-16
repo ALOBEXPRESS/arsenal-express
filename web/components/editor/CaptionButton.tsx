@@ -42,8 +42,7 @@ export function CaptionButton({tracks,timeline}:{tracks:Tracks;timeline:TimedSce
  }
  const transcript=cache.get(source.assetId)!
  for(const cue of captionCues(transcript.segments,source,end,transcript.words)){
- // Split at scene boundaries so every scene has independently editable captions.
- for(const scene of timeline){const start=Math.max(cue.start,scene.start),stop=Math.min(cue.start+cue.duration,scene.start+scene.duration);if(stop>start)captions.push(captionOverlay({...cue,start,duration:stop-start}))}
+ captions.push(captionOverlay(cue))
  }
  }
  if(!live.current)return
