@@ -40,13 +40,26 @@ export function NarrationButton({ onGenerated, projectId, sequenceId, tracks, ti
       setAccounts(data.keys.map((key: {provider: string}) => key.provider).filter((id: string) => id.includes(':')))
     }).catch(() => toast.error('Não foi possível carregar as contas adicionais.'))
   }
+  const draftKey = `syncexpress.narrationDraft.${projectId}.${sequenceId}`
+  function saveDraft(sceneId: string, text: string) {
+    setTexts(previous => {
+      const next = { ...previous, [sceneId]: text }
+      try { localStorage.setItem(draftKey, JSON.stringify(next)) } catch {}
+      return next
+    })
+  }
   function show() {
     loadAccounts()
-    setTexts(previous => Object.fromEntries(timeline.map(t => {
+    let saved: Record<string, string> = {}
+    try {
+      const value = JSON.parse(localStorage.getItem(draftKey) || '{}')
+      if (value && typeof value === 'object' && !Array.isArray(value)) saved = value
+    } catch {}
+    setTexts(Object.fromEntries(timeline.map(t => {
       const script = t.scene.narration_text?.trim() || ''
       const captions = tracks.overlays.filter(o => o.auto_caption && o.start >= t.start && o.start < t.start + t.duration)
         .sort((a, b) => a.start - b.start).map(o => o.text_content).join(' ')
-      return [t.scene.id, previous[t.scene.id] ?? (captions || (/^cena\s*\d+$/i.test(script) ? '' : script))]
+      return [t.scene.id, typeof saved[t.scene.id] === 'string' ? saved[t.scene.id] : (captions || (/^cena\s*\d+$/i.test(script) ? '' : script))]
     })))
     setError('')
     setOpen(true)
@@ -97,7 +110,7 @@ export function NarrationButton({ onGenerated, projectId, sequenceId, tracks, ti
         saveMusicPrompt(fitDaydreamPrompt(text))
         return
       }
-      setTexts(previous => ({ ...previous, [last.scene.id]: text! }))
+      saveDraft(last.scene.id, text)
       const audioKey = JSON.stringify([last.scene.id, account, voice, text])
       if (!prepared.current.has(audioKey) && !cache.current.has(audioKey)) {
         setProgress('Preparando a voz…')
@@ -272,7 +285,7 @@ export function NarrationButton({ onGenerated, projectId, sequenceId, tracks, ti
         </label>
         {timeline.map((scene, i) => <label key={scene.scene.id} className="grid gap-1 text-sm">
           Cena {i + 1} · {scene.duration.toFixed(1)} s
-          <textarea className="rounded-md border bg-background p-2" rows={2} maxLength={600} disabled={!!progress} value={texts[scene.scene.id] || ''} onChange={e => setTexts({ ...texts, [scene.scene.id]: e.target.value })}/>
+          <textarea className="rounded-md border bg-background p-2" rows={2} maxLength={600} disabled={!!progress} value={texts[scene.scene.id] || ''} onChange={e => saveDraft(scene.scene.id, e.target.value)}/>
         </label>)}
         <Button type="button" variant="outline" disabled={!!progress} onClick={()=>suggestFinale()}>Sugerir Narração de Situação Final</Button>
         {tracks.narrationTrack.length > 0 && <p className="text-sm text-muted-foreground">A nova narração substituirá a faixa de narração desta sequência.</p>}
