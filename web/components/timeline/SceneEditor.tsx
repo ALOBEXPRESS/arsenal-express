@@ -22,7 +22,7 @@ import {
   type TransitionId,
 } from '@/lib/sync/presets'
 import { clipPose, poseToTransform } from '@/lib/sync/visual'
-import { clipRate, formatClock, sceneProps } from '@/lib/timeline'
+import { frameHold, clipRate, formatClock, sceneProps } from '@/lib/timeline'
 import { AnimationParamsControls, PropSlider } from '@/components/editor/PropControls'
 import { cn } from '@/lib/utils'
 
@@ -119,9 +119,19 @@ export function SceneEditor({
 
   const selected = media.find((m) => m.id === mediaId)
   const thumb = selected?.metadata?.thumbnail as string | undefined
-  const autoRate = selected?.type === 'video' ? clipRate(selected.duration, duration) : 1
+  const originalHold = scene && scene.video_asset_id === mediaId ? frameHold(scene, scene.audio_duration ?? duration) : undefined
+  const hold = originalHold && {
+    start: originalHold.start * (Number(scene?.metadata?.speed) || 1) / (speed ?? 1),
+    duration: originalHold.duration,
+  }
+  const moving = Math.max(0, duration - (hold?.duration ?? 0))
+  const autoRate = selected?.type === 'video' ? clipRate(selected.duration, moving) : 1
   const rate = selected?.type === 'video' ? speed ?? autoRate : 1
-  const holds = selected?.type === 'video' && !!selected.duration && selected.duration * rate < duration - 0.05
+  const holds = selected?.type === 'video' && !!selected.duration && selected.duration < moving * rate - 0.05
+  const changeSpeed = (next?: number) => {
+    setDuration(moving * rate / (next ?? 1) + (hold?.duration ?? 0))
+    setSpeed(next)
+  }
   const index = sceneIndex ?? sceneCount
 
   // Loop the big preview through the chosen animation
@@ -159,6 +169,7 @@ export function SceneEditor({
         playback_rate: rate,
         clip_duration: selected?.duration,
         speed: isImage ? null : speed ?? null,
+        freeze_frame: hold ?? null,
         anim: params,
       },
     }
@@ -183,7 +194,8 @@ export function SceneEditor({
   }
 
   const maxDuration = Math.max(30, Math.ceil(duration + 5))
-  const pose = clipPose(animation, previewT, duration, { ...(scene ? sceneProps(scene) : {}), anim: params })
+  const motion = hold ? previewT - Math.min(hold.duration, Math.max(0, previewT - hold.start)) : previewT
+  const pose = clipPose(animation, motion, moving, { ...(scene ? sceneProps(scene) : {}), anim: params })
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -232,7 +244,7 @@ export function SceneEditor({
                 Clipe tem {selected.duration?.toFixed(1)}s
                 {rate !== 1 && ` · ${rate < 1 ? 'desacelerado' : 'acelerado'} ${rate.toFixed(2)}×`}
                 {holds && ' · último frame será segurado (no CapCut: câmera lenta)'}
-                {!holds && (selected.duration || 0) > duration * rate + 0.05 && ' · o fim é cortado'}
+                {!holds && (selected.duration || 0) > moving * rate + 0.05 && ' · o fim é cortado'}
               </p>
             )}
             {selected?.type === 'video' && (
@@ -243,8 +255,8 @@ export function SceneEditor({
                 max={4}
                 step={0.05}
                 format={(v) => `${v.toFixed(2)}×${speed === undefined ? ' (auto)' : ''}`}
-                onChange={(v) => setSpeed(Math.round(v * 100) / 100)}
-                onReset={speed !== undefined ? () => setSpeed(undefined) : undefined}
+                onChange={(v) => changeSpeed(Math.round(v * 100) / 100)}
+                onReset={speed !== undefined ? () => changeSpeed() : undefined}
                 className="pt-2"
               />
             )}

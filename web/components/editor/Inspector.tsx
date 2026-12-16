@@ -6,8 +6,10 @@ import {SCENE_FILTERS} from '@/lib/sceneFilters'
 // Every change shows up in the preview immediately and is exported to CapCut.
 import { createContext, useContext, useMemo, useRef, useLayoutEffect, useState } from 'react'
 import { gsap } from 'gsap'
-import { buildScenePropertyEdits } from '@/lib/editor/sceneEdits'
+import { usePlayhead } from '@/lib/stores/playhead'
+import { buildScenePropertyEdits, type ScenePropertyEdit } from '@/lib/editor/sceneEdits'
 import {
+  Snowflake,
   Clapperboard,
   Image as ImageIcon,
   Music,
@@ -28,7 +30,7 @@ import { PropSlider, NumberField, AnimationParamsControls } from './PropControls
 import { usePatchScene } from '@/lib/hooks/useScenes'
 import type { Tracks } from '@/lib/hooks/useTracks'
 import { useSelection } from '@/lib/stores/selection'
-import { buildTimeline, sceneProps, clipRate, formatClock } from '@/lib/timeline'
+import { freezePatch, speedPatch, frameHold, buildTimeline, sceneProps, clipRate, formatClock } from '@/lib/timeline'
 import {
   ANIMATIONS,
   TRANSITIONS,
@@ -138,6 +140,16 @@ function InspectorSingle({ projectId, scenes, assets, narrationTrack, tracks, on
   const { selection: rawSelection, select, allScenes, selectedItems } = useSelection()
   const patchScene = usePatchScene(projectId)
   const timeline = useMemo(() => buildTimeline(scenes, assets), [scenes, assets])
+  const applyChanges = (edits: ScenePropertyEdit[]) => {
+    if (!edits.length) return
+    window.dispatchEvent(new CustomEvent('scene-properties-edit', { detail: { projectId, subId: tracks.sub.id, edits } }))
+    for (const edit of edits) patchScene(edit.id, edit.after)
+  }
+  const changeSpeed = (ids: string[], speed: number | null) => {
+    const targets = new Set(ids)
+    applyChanges(timeline.filter(item => item.videoAsset && targets.has(item.scene.id)).flatMap(item =>
+      buildScenePropertyEdits([item.scene], [item.scene.id], speedPatch(item, speed))))
+  }
   const assetById = useMemo(() => new Map(assets.map((a) => [a.id, a])), [assets])
 
   // selection from another subproject (or deleted) → show the empty state
@@ -212,6 +224,7 @@ function InspectorSingle({ projectId, scenes, assets, narrationTrack, tracks, on
     }
     
     const isVideo = asset.type === 'video'
+    const setAssetSpeed = (speed: number | null) => changeSpeed(affectedScenes.map(item => item.scene.id), speed)
     const firstScene = affectedScenes[0].scene
     const firstProps = sceneProps(firstScene)
     const defaultVolume = narrationTrack.length ? CLIP_VOLUME_UNDER_NARRATION : 1
@@ -237,7 +250,7 @@ function InspectorSingle({ projectId, scenes, assets, narrationTrack, tracks, on
           
           {isVideo && (
             <Group title="Vídeo">
-              <SlowMotionControls speed={firstProps.speed ?? 1} onChange={speed => setBulk({ speed })} />
+              <SlowMotionControls speed={firstProps.speed ?? 1} onChange={setAssetSpeed} />
               <PropSlider
                 label="Velocidade"
                 value={firstProps.speed ?? 1}
@@ -245,8 +258,8 @@ function InspectorSingle({ projectId, scenes, assets, narrationTrack, tracks, on
                 max={4}
                 step={0.05}
                 format={(v) => `${times(v)}`}
-                onChange={(v) => setBulk({ speed: Math.round(v * 100) / 100 })}
-                onReset={() => setBulk({ speed: null })}
+                onChange={(v) => setAssetSpeed(Math.round(v * 100) / 100)}
+                onReset={() => setAssetSpeed(null)}
                 hint={`Aplica a todas as ${affectedScenes.length} cenas com este vídeo`}
               />
               <PropSlider
@@ -329,12 +342,15 @@ function InspectorSingle({ projectId, scenes, assets, narrationTrack, tracks, on
     const targetIds = allScenes ? timeline.map(t => t.scene.id) : selectedSceneIds.includes(scene.id) ? selectedSceneIds : [scene.id]
     const editScene = (_id: string, patch: Partial<Scene>) => {
       const edits = buildScenePropertyEdits(timeline.map(t => t.scene), targetIds, patch)
-      if (!edits.length) return
-      window.dispatchEvent(new CustomEvent('scene-properties-edit', { detail: { projectId, subId: tracks.sub.id, edits } }))
-      for (const edit of edits) patchScene(edit.id, edit.after)
+      applyChanges(edits)
     }
     const setMeta = (patch: Record<string, unknown>) => editScene(scene.id, { metadata: patch })
-    const consumed = item.duration * item.rate
+    const hold = frameHold(scene, item.duration)
+    const setHold = (seconds: number) => {
+      const patch = freezePatch(item, usePlayhead.getState().time, seconds)
+      applyChanges(buildScenePropertyEdits([scene], [scene.id], patch))
+    }
+    const consumed = (item.duration - (hold?.duration ?? 0)) * item.rate
     const clipLen = item.videoAsset?.duration || 0
     const defaultVolume = narrationTrack.length ? CLIP_VOLUME_UNDER_NARRATION : 1
 
@@ -348,7 +364,13 @@ function InspectorSingle({ projectId, scenes, assets, narrationTrack, tracks, on
           <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 py-4">
           {isVideo && (
             <Group title="Vídeo">
-              <SlowMotionControls speed={item.rate} onChange={speed => setMeta({ speed })} />
+              <button type="button" aria-pressed={!!hold} onClick={() => setHold(hold ? 0 : 2)}
+                className="flex w-full items-center justify-center gap-2 rounded-lg border border-border px-2 py-2 text-xs hover:bg-surface-3 aria-pressed:border-primary aria-pressed:text-primary">
+                <Snowflake className="h-4 w-4" /> {hold ? 'Descongelar quadro' : 'Congelar quadro'}
+              </button>
+              {hold && <PropSlider label="Duração do congelamento" value={hold.duration} min={0.1} max={15} step={0.1}
+                format={v => v.toFixed(1) + ' s'} onChange={setHold} onReset={() => setHold(2)} />}
+              <SlowMotionControls speed={props.speed ?? 1} onChange={speed => changeSpeed(targetIds, speed)} />
               <PropSlider
                 label="Velocidade"
                 value={item.rate}
@@ -356,8 +378,8 @@ function InspectorSingle({ projectId, scenes, assets, narrationTrack, tracks, on
                 max={4}
                 step={0.05}
                 format={(v) => `${times(v)}${item.manualSpeed ? '' : ' (auto)'}`}
-                onChange={(v) => setMeta({ speed: Math.round(v * 100) / 100 })}
-                onReset={item.manualSpeed ? () => setMeta({ speed: null }) : undefined}
+                onChange={(v) => changeSpeed(targetIds, Math.round(v * 100) / 100)}
+                onReset={item.manualSpeed ? () => changeSpeed(targetIds, null) : undefined}
                 hint={
                   clipLen && consumed > clipLen + 0.05
                     ? `Usa ${consumed.toFixed(1)}s de um clipe de ${clipLen.toFixed(1)}s — o último frame é segurado.`
@@ -1081,7 +1103,7 @@ function SlowMotionControls({ speed, onChange }: { speed: number; onChange: (spe
           </button>
         ))}
       </div>
-      <p className="text-[10px] text-muted-foreground">Ativar aplica 0,50×. Desativar volta a 1×. A narração mantém sua velocidade.</p>
+      <p className="text-[10px] text-muted-foreground">A duração da cena acompanha a velocidade. A narração mantém o ritmo original.</p>
     </div>
   )
 }

@@ -103,6 +103,59 @@ export function clipRate(clipDuration: number | null | undefined, sceneDur: numb
   return rate >= MIN_SLOWDOWN_RATE ? rate : 1
 }
 
+export interface FrameHold {
+  start: number
+  duration: number
+}
+
+export function frameHold(scene: Scene, duration: number): FrameHold | undefined {
+  const hold = scene.metadata?.freeze_frame
+  if (!scene.video_asset_id || !hold || !Number.isFinite(hold.start) || !Number.isFinite(hold.duration)) return
+  const start = Math.max(0, hold.start)
+  const length = Math.min(hold.duration, duration - start)
+  if (length > 0) return { start, duration: length }
+}
+
+/** Local playback clock, excluding the time spent holding a frame. */
+export function motionTime(item: TimedScene, local: number) {
+  const hold = frameHold(item.scene, item.duration)
+  return hold ? local - Math.min(hold.duration, Math.max(0, local - hold.start)) : local
+}
+
+export function sourceTimeAt(item: TimedScene, local: number) {
+  return item.trim + motionTime(item, Math.min(local, Math.max(0, item.duration - 0.000001))) * item.rate
+}
+
+export function freezePatch(item: TimedScene, time: number, seconds = 2): Partial<Scene> {
+  const current = frameHold(item.scene, item.duration)
+  const moving = item.duration - (current?.duration ?? 0)
+  const start = current?.start ?? Math.max(0, Math.min(time - item.start, moving - 0.001))
+  return {
+    audio_duration: moving + seconds,
+    metadata: { freeze_frame: seconds > 0 ? { start, duration: seconds } : null },
+  }
+}
+
+export function speedPatch(item: TimedScene, speed: number | null): Partial<Scene> {
+  const hold = frameHold(item.scene, item.duration)
+  const paused = hold?.duration ?? 0
+  const ratio = item.rate / (speed ?? 1)
+  return {
+    audio_duration: (item.duration - paused) * ratio + paused,
+    metadata: {
+      speed,
+      ...(hold ? { freeze_frame: { ...hold, start: hold.start * ratio } } : {}),
+    },
+  }
+}
+
+export function sliceHold(hold: FrameHold | undefined, from: number, to: number) {
+  if (!hold) return null
+  const start = Math.max(hold.start, from)
+  const end = Math.min(hold.start + hold.duration, to)
+  return end > start ? { start: start - from, duration: end - start } : null
+}
+
 export function buildTimeline(scenes: Scene[], assets: Asset[]): TimedScene[] {
   const byId = new Map(assets.map((a) => [a.id, a]))
   let cursor = 0
@@ -110,6 +163,7 @@ export function buildTimeline(scenes: Scene[], assets: Asset[]): TimedScene[] {
     const videoAsset = scene.video_asset_id ? byId.get(scene.video_asset_id) : undefined
     const imageAsset = scene.image_asset_id ? byId.get(scene.image_asset_id) : undefined
     let duration = sceneDuration(scene, videoAsset)
+    const paused = frameHold(scene, duration)?.duration ?? 0
     const props = sceneProps(scene)
     const manual = props.speed
     const trim = props.trim ?? 0
@@ -118,7 +172,7 @@ export function buildTimeline(scenes: Scene[], assets: Asset[]): TimedScene[] {
     const available = sourceEnd ? Math.max(0.05, sourceEnd - trim) : sourceEnd
     // A manual speed must not reserve time beyond the source end (otherwise the
     // preview/export holds the last frame until the old scene slot finishes).
-    if (manual !== undefined && available && available > 0) duration = Math.min(duration, available / manual)
+    if (manual !== undefined && available && available > 0) duration = Math.min(duration, paused + available / manual)
     const timed: TimedScene = {
       scene,
       index,
@@ -126,7 +180,7 @@ export function buildTimeline(scenes: Scene[], assets: Asset[]): TimedScene[] {
       duration,
       videoAsset,
       imageAsset,
-      rate: manual ?? clipRate(available, duration),
+      rate: manual ?? clipRate(available, duration - paused),
       manualSpeed: manual !== undefined,
       trim,
     }

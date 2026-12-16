@@ -4,7 +4,7 @@ import { animateArrival } from '@/lib/editor/arrivalMotion'
 import { revealThumbnail } from '@/lib/editor/recoveredThumbnail'
 import { gsap } from 'gsap'
 import * as ToolIcons from './toolIcons'
-import { mergeScenePropertyEdits, type ScenePropertyEdit } from '@/lib/editor/sceneEdits'
+import { buildScenePropertyEdits, mergeScenePropertyEdits, type ScenePropertyEdit } from '@/lib/editor/sceneEdits'
 
 import { CaptionButton } from '@/components/editor/CaptionButton'
 import { NarrationButton } from '@/components/editor/NarrationButton'
@@ -13,6 +13,7 @@ import { ContextMenu } from 'radix-ui'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   Clapperboard,
+  Snowflake,
   Mic,
   Pencil,
   Trash2,
@@ -42,7 +43,7 @@ import { newClipId, type Tracks } from '@/lib/hooks/useTracks'
 import { useSFXManifest } from '@/hooks/useSFXManifest'
 import { Button } from '@/components/ui/button'
 import { confirmDialog, isConfirmOpen } from '@/components/ui/confirm'
-import { buildTimeline, totalDuration, formatTime, formatTimecode, formatClock, type TimedScene } from '@/lib/timeline'
+import { freezePatch, sliceHold, frameHold, motionTime, buildTimeline, totalDuration, formatTime, formatTimecode, formatClock, type TimedScene } from '@/lib/timeline'
 import { normalizeAnimation, normalizeTransition, ANIMATION_BY_ID, TRANSITION_BY_ID } from '@/lib/sync/presets'
 import { usePlayhead } from '@/lib/stores/playhead'
 import { useDragAsset, ASSET_MIME } from '@/lib/stores/drag'
@@ -189,14 +190,15 @@ interface ClipBlockProps {
   onSelect: (clientX?: number) => void
   onEdit: () => void
   onDelete: () => void
+  onFreeze: (time: number) => void
   onExportAudio: () => void
   exportingAudio: boolean
   onDragStart: (e: React.DragEvent) => void
   onDragEnd: () => void
-  onTrim: (newDuration: number, newTrim: number) => void
+  onTrim: (newDuration: number, newTrim: number, edge: 'start' | 'end') => void
 }
 
-function ClipBlock({ loadingMedia, item, snapTo = [], pps, active, selected, dragging, onSelect, onEdit, onDelete, onExportAudio, exportingAudio, onDragStart, onDragEnd, onTrim }: ClipBlockProps) {
+function ClipBlock({ loadingMedia, item, snapTo = [], pps, active, selected, dragging, onSelect, onEdit, onDelete, onFreeze, onExportAudio, exportingAudio, onDragStart, onDragEnd, onTrim }: ClipBlockProps) {
   const media: Asset | undefined = item.videoAsset || item.imageAsset
   const thumb = (media?.metadata?.thumbnail as string | undefined) || (item.imageAsset ? item.imageAsset.url : undefined)
   
@@ -209,6 +211,8 @@ function ClipBlock({ loadingMedia, item, snapTo = [], pps, active, selected, dra
     image.src = thumb
     return () => { image.onload = null; image.onerror = null }
   }, [thumb])
+  const menuTime = useRef(item.start)
+  const hold = frameHold(item.scene, item.duration)
   const width = Math.max(item.duration * pps, 6)
   const anim = ANIMATION_BY_ID.get(normalizeAnimation(item.scene.animation_type) as never)
   const name = media?.filename.replace(/\.[^.]+$/, '') || item.scene.narration_text
@@ -235,14 +239,14 @@ function ClipBlock({ loadingMedia, item, snapTo = [], pps, active, selected, dra
       if (edge === 'end') {
         const rate = item.rate || 1
         const sourceDuration = media?.duration
-        const max = sourceDuration && item.videoAsset ? Math.max(0.2, (sourceDuration - item.trim) / rate) : Infinity
+        const max = sourceDuration && item.videoAsset ? Math.max(0.2, (sourceDuration - item.trim) / rate + (hold?.duration ?? 0)) : Infinity
         const end = snap(item.start + item.duration + dt, item.start + 0.2, item.start + max)
         latest = { duration: end - item.start, trim: item.trim }
       } else {
         const rate = item.rate || 1
         const start = snap(item.start + dt, item.start - item.trim / rate, item.start + item.duration - 0.2)
         const delta = start - item.start
-        latest = { trim: Math.max(0, item.trim + delta * rate), duration: item.duration - delta }
+        latest = { trim: Math.max(0, item.trim + motionTime(item, delta) * rate), duration: item.duration - delta }
       }
       setDraft(latest)
     }
@@ -252,7 +256,7 @@ function ClipBlock({ loadingMedia, item, snapTo = [], pps, active, selected, dra
       el.removeEventListener('pointercancel', up)
       setDraft(null)
       if (latest.duration !== item.duration || latest.trim !== item.trim) {
-        onTrim(latest.duration, latest.trim)
+        onTrim(latest.duration, latest.trim, edge)
       }
     }
     el.addEventListener('pointermove', move)
@@ -265,6 +269,11 @@ function ClipBlock({ loadingMedia, item, snapTo = [], pps, active, selected, dra
       role="button"
       tabIndex={0}
       data-scene-media={item.scene.video_asset_id || item.scene.image_asset_id || item.scene.id} data-clip data-selection-kind="scene" data-selection-id={item.scene.id}
+      onContextMenuCapture={event => {
+        const cursor = usePlayhead.getState().time
+        const local = (event.clientX - event.currentTarget.getBoundingClientRect().left) / pps
+        menuTime.current = cursor >= item.start && cursor < item.start + item.duration ? cursor : item.start + local
+      }}
       aria-label={`Cena ${item.index + 1}: ${name}, ${item.duration.toFixed(1)} segundos`}
       aria-pressed={selected}
       draggable
@@ -425,6 +434,10 @@ function ClipBlock({ loadingMedia, item, snapTo = [], pps, active, selected, dra
         </button>
       </div>
 
+      {hold && <span className="pointer-events-none absolute inset-y-0 overflow-hidden border-x border-brand-cyan bg-brand-cyan/20"
+        style={{ left: hold.start * pps, width: hold.duration * pps }}>
+        <Snowflake className="mx-auto mt-1 h-4 w-4 text-white" />
+      </span>}
       {/* Trim handles with visual indicators */}
       <span
         style={{ width: Math.max(1, Math.min(12, Math.max(2, d * pps - 4) / 2)) }}
@@ -444,6 +457,11 @@ function ClipBlock({ loadingMedia, item, snapTo = [], pps, active, selected, dra
       </span>
     </div></ContextMenu.Trigger><ContextMenu.Portal>
       <ContextMenu.Content className="z-50 min-w-48 rounded-lg border border-border bg-surface-1 p-1 shadow-xl">
+        {item.videoAsset && <ContextMenu.Item
+          className="flex cursor-pointer items-center gap-2 rounded px-3 py-2 text-sm outline-none focus:bg-surface-3"
+          onSelect={() => onFreeze(menuTime.current)}>
+          <Snowflake className="h-4 w-4" aria-hidden />{hold ? 'Descongelar quadro' : 'Congelar quadro'}
+        </ContextMenu.Item>}
         <ContextMenu.Item disabled={!item.videoAsset || exportingAudio}
           className="flex cursor-pointer items-center gap-2 rounded px-3 py-2 text-sm outline-none focus:bg-surface-3 data-[disabled]:opacity-50"
           onSelect={onExportAudio}><Mic className="h-4 w-4" aria-hidden />{exportingAudio ? 'Exportando áudio…' : 'Exportar Áudio'}</ContextMenu.Item>
@@ -1441,7 +1459,7 @@ export function Timeline({
       console.log('[Cut] Cutting scene', scene.id, 'at', splitPoint, 'seconds')
       
       const sourceEnd = Math.min(timedScene.videoAsset?.duration || Infinity, Number(scene.metadata?.trim_end) || Infinity)
-      if (timedScene.trim + splitPoint * timedScene.rate >= sourceEnd) {
+      if (timedScene.trim + motionTime(timedScene, splitPoint) * timedScene.rate >= sourceEnd) {
         toast.info('Não é possível dividir após o fim do vídeo original.')
         return
       }
@@ -2032,10 +2050,12 @@ export function Timeline({
                       if(tool!=='pen' && Math.abs(ev.clientX-x)<2) return
                       const edits:ScenePropertyEdit[]=[]
                       const propose=(t:TimedScene,duration:number,trim:number,rate=t.rate)=>{
-                        const end=trim+duration*rate
+                        const hold = frameHold(t.scene, t.duration)
+                        const remaining = sliceHold(hold, 0, duration)
+                        const end = trim + (duration - (remaining?.duration ?? 0)) * rate
                         if(duration<0.1 || trim<0 || rate<=0 || end>(t.videoAsset?.duration || Infinity)+0.001) return false
                         edits.push({id:t.scene.id,before:{audio_duration:t.scene.audio_duration,metadata:t.scene.metadata},
-                          after:{audio_duration:duration,metadata:{...t.scene.metadata,trim,trim_end:end,speed:rate}}})
+                          after:{audio_duration:duration,metadata:{...t.scene.metadata,trim,trim_end:end,speed:rate,...(hold ? {freeze_frame:remaining} : {})}}})
                         return true
                       }
                       const prev=timeline[item.index-1], next=timeline[item.index+1]
@@ -2317,6 +2337,14 @@ export function Timeline({
                       onEdit={() => onEditScene?.(item.scene)}
                       onDelete={() => void removeScene(item.scene, item.index)}
                       exportingAudio={exportingAudio}
+                      onFreeze={time => {
+                        const patch = freezePatch(item, time, frameHold(item.scene, item.duration) ? 0 : 2)
+                        const edits = buildScenePropertyEdits([item.scene], [item.scene.id], patch)
+                        window.dispatchEvent(new CustomEvent('scene-properties-edit', { detail: { projectId, subId, edits } }))
+                        for (const edit of edits) patchScene(edit.id, edit.after)
+                        select({ kind: 'scene', id: item.scene.id })
+                        onSeek(item.start + (patch.metadata?.freeze_frame?.start ?? 0))
+                      }}
                       onExportAudio={() => void exportSceneAudio(item)}
                       onDragStart={(e) => {
                         setDraggedScene(item.index)
@@ -2327,7 +2355,20 @@ export function Timeline({
                         setDraggedScene(null)
                         setDropHint(null)
                       }}
-                      onTrim={(newDuration, newTrim) => {
+                      onTrim={(newDuration, newTrim, edge) => {
+                        const hold = frameHold(item.scene, item.duration)
+                        if (hold) {
+                          const from = edge === 'end' ? 0 : item.duration - newDuration
+                          const remaining = sliceHold(hold, from, from + newDuration)
+                          const end = newTrim + (newDuration - (remaining?.duration ?? 0)) * item.rate
+                          const edits = buildScenePropertyEdits([item.scene], [item.scene.id], {
+                            audio_duration: newDuration,
+                            metadata: { trim: newTrim, trim_end: end, freeze_frame: remaining },
+                          })
+                          window.dispatchEvent(new CustomEvent('scene-properties-edit', { detail: { projectId, subId, edits } }))
+                          for (const edit of edits) patchScene(edit.id, edit.after)
+                          return
+                        }
                         const nextHistory = cutHistory.slice(0, cutHistoryIndex + 1)
                         nextHistory.push({ sceneId: item.scene.id, beforeDuration: item.duration, afterDuration: newDuration, beforeTrim: item.trim, afterTrim: newTrim })
                         setCutHistory(nextHistory)

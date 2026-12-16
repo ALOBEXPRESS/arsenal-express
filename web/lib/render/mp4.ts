@@ -1,9 +1,9 @@
 import { clipPose, transitionStyle } from '@/lib/sync/visual'
 import { normalizeTransition } from '@/lib/sync/presets'
-import { sceneProps, TRANSITION_DURATION } from '../timeline'
+import { frameHold, motionTime, sourceTimeAt, sceneProps, TRANSITION_DURATION } from '../timeline'
 import {sceneFilterCss} from '@/lib/sceneFilters'
 import {drawSceneEffects} from '@/lib/sceneEffects'
-import { pitchPreservedClip } from '@/lib/audio/preservePitch'
+import { pitchPreservedClip, scheduleSceneAudio } from '@/lib/audio/preservePitch'
 import { sceneMixVolume } from '@/lib/narrationMix'
 import { duckingRanges, scheduleMusicGain } from '@/lib/audio/ducking'
 /**
@@ -267,8 +267,8 @@ async function preloadAssets(
           if (!scene) continue
           const transition = entrance(input, scene, time)
           const previous = transition?.previous
-          if (previous?.videoAsset?.id === asset.id) timestamps.push(clampTime(previous.trim + Math.max(0, previous.duration - 0.000001) * previous.rate))
-          if (scene.videoAsset?.id === asset.id) timestamps.push(clampTime(scene.trim + Math.min(time - scene.start, Math.max(0, scene.duration - 0.000001)) * scene.rate))
+          if (previous?.videoAsset?.id === asset.id) timestamps.push(clampTime(sourceTimeAt(previous, previous.duration)))
+          if (scene.videoAsset?.id === asset.id) timestamps.push(clampTime(sourceTimeAt(scene, time - scene.start)))
           for (const overlay of input.overlays) {
             if (overlay.asset_id === asset.id && time >= overlay.start && time < overlay.start + overlay.duration && overlay.kind === 'video') {
               timestamps.push(clampTime((overlay.in_point || 0) + (time - overlay.start) * overlay.speed))
@@ -458,7 +458,7 @@ async function renderFrame(
 
     // Calculate time within the scene
     const sceneTime = Math.min(time - scene.start, Math.max(0, scene.duration - 0.000001))
-    const clipTime = scene.trim + sceneTime * scene.rate
+    const clipTime = sourceTimeAt(scene, sceneTime)
 
     const drawingMedia = media instanceof HTMLVideoElement ? await decodedFrame(media, clipTime) : media
 
@@ -614,7 +614,8 @@ function calculateTransform(
   srcW = 1920,
   srcH = 1080
 ): { x: number; y: number; scale: number; width: number; height: number; rotation: number } {
-  const pose = clipPose(scene.scene.animation_type, sceneTime, scene.duration, sceneProps(scene.scene))
+  const pose = clipPose(scene.scene.animation_type, motionTime(scene, sceneTime),
+    scene.duration - (frameHold(scene.scene, scene.duration)?.duration ?? 0), sceneProps(scene.scene))
   const scale = Math.max(canvasW / srcW, canvasH / srcH) * pose.scale
   const x = (canvasW - srcW * scale + pose.x * canvasW) / 2
   const y = (canvasH - srcH * scale - pose.y * canvasH) / 2
@@ -673,20 +674,14 @@ async function mixAndAddAudio(
     try {
       const buffer = await load(sceneAudio)
       if (!buffer) continue
-      const source = audioCtx.createBufferSource()
-      const prepared = await pitchPreservedClip(audioCtx, buffer, scene.trim || 0, scene.duration, scene.rate || 1)
-      source.buffer = prepared.buffer
-      
-      // Connect to destination
       const gain = audioCtx.createGain()
       const intervals=(scene.scene.metadata?.voice_mute_intervals || undefined) as {start:number;end:number}[] | undefined
       const points=[scene.start,...input.narration.flatMap(n=>[n.start,n.start+n.duration]),...(intervals||[]).flatMap(v=>[scene.start+v.start,scene.start+v.end])]
       for(const time of [...new Set(points)].filter(t=>t>=scene.start&&t<scene.start+scene.duration).sort((a,b)=>a-b)) {
         gain.gain.setValueAtTime(sceneMixVolume(time,scene.start,scene.scene.metadata?.volume,input.narration,intervals),time)
       }
-      source.connect(gain).connect(audioCtx.destination)
-      const offset = scene.trim || 0
-      if (offset < buffer.duration) { source.start(scene.start, prepared.offset, prepared.duration) }
+      gain.connect(audioCtx.destination)
+      await scheduleSceneAudio(audioCtx, buffer, scene, gain, scene.start)
     } catch (err) {
       throw err
     }

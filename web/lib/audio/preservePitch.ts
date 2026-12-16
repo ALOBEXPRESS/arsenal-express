@@ -1,3 +1,4 @@
+import { frameHold, type TimedScene } from '../timeline'
 import { Stretch } from '@soundtouchjs/core'
 
 /** WSOLA changes tempo while retaining the source pitch and stereo alignment. */
@@ -52,4 +53,22 @@ export async function pitchPreservedClip(context: BaseAudioContext, buffer: Audi
     for (let i = 0; i < data.length; i++) data[i] = processed[i * 2 + channel]
   }
   return { buffer: result, offset: 0, duration: Math.min(duration, result.duration) }
+}
+
+/** Schedule the clip in two parts when its picture pauses. */
+export async function scheduleSceneAudio(context: OfflineAudioContext, buffer: AudioBuffer, scene: TimedScene, target: AudioNode, start: number) {
+  const hold = frameHold(scene.scene, scene.duration)
+  const duration = scene.duration - (hold?.duration ?? 0)
+  if (duration <= 0 || scene.trim >= buffer.duration) return
+  const prepared = await pitchPreservedClip(context, buffer, scene.trim, duration, scene.rate)
+  function play(at: number, offset: number, length: number) {
+    if (length <= 0) return
+    const source = context.createBufferSource()
+    source.buffer = prepared.buffer
+    source.connect(target)
+    source.start(start + at, prepared.offset + offset, length)
+  }
+  if (!hold) return play(0, 0, prepared.duration)
+  play(0, 0, Math.min(hold.start, prepared.duration))
+  play(hold.start + hold.duration, hold.start, prepared.duration - hold.start)
 }

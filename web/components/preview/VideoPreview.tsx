@@ -16,7 +16,7 @@ import {
   totalDuration,
   sceneAt,
   narrationAt,
-  sceneProps,
+  sceneProps, frameHold, motionTime, sourceTimeAt,
   formatTime,
   formatTimecode,
   TRANSITION_DURATION,
@@ -301,7 +301,8 @@ export function VideoPreview({
         // compositor-friendly transform (no React render, no WAAPI restart at the cut)
         const since = t - item.start
         const props = sceneProps(item.scene)
-        host.style.transform = poseToTransform(clipPose(item.scene.animation_type, since, item.duration, props))
+        const hold = frameHold(item.scene, item.duration)
+        host.style.transform = poseToTransform(clipPose(item.scene.animation_type, motionTime(item, since), item.duration - (hold?.duration ?? 0), props))
 
         const el = host.querySelector('video')
         if (!el) return
@@ -310,7 +311,13 @@ export function VideoPreview({
         const clipDur = item.videoAsset?.duration || (Number.isFinite(el.duration) ? el.duration : 0)
         const visible = t < sceneEnd && (k === idx || (transitioning && k === idx - 1))
         // item.trim = part of the clip removed by the cut tool (source starts later)
-        syncMedia(el, item.trim + since * item.rate, item.rate, playing, visible, Math.min(clipDur > 0 ? clipDur : Infinity, Number(item.scene.metadata?.trim_end) || Infinity, item.trim + item.duration * item.rate) - 0.001, item.trim)
+        if (visible && hold && since >= hold.start && since < hold.start + hold.duration) {
+          el.pause()
+          const target = sourceTimeAt(item, since)
+          if (el.readyState > 0 && !el.seeking && Math.abs(el.currentTime - target) > 0.001) el.currentTime = target
+          return
+        }
+        syncMedia(el, sourceTimeAt(item, since), item.rate, playing, visible, Math.min(clipDur > 0 ? clipDur : Infinity, Number(item.scene.metadata?.trim_end) || Infinity, sourceTimeAt(item, item.duration)) - 0.001, item.trim)
       })
 
       // Overlays: visibility per frame + video sync (text bars)
@@ -410,7 +417,7 @@ export function VideoPreview({
       const activeItem = timeline[activeIndex]
       const activeHost = hostRefs.find(ref => Number(ref.current?.dataset.scene ?? -1) === activeIndex)?.current
       const video = activeHost?.querySelector('video')
-      const sourceTime = activeItem ? activeItem.trim + (currentTime - activeItem.start) * activeItem.rate : 0
+      const sourceTime = activeItem ? sourceTimeAt(activeItem, currentTime - activeItem.start) : 0
       const sourceEnd = activeItem ? Math.min(activeItem.videoAsset?.duration || Infinity, Number(activeItem.scene.metadata?.trim_end) || Infinity) : Infinity
       const needsVideo = !!activeItem?.videoAsset && currentTime < sceneEnd && sourceTime < sourceEnd - 0.02
       const still = activeHost?.querySelector('img')
