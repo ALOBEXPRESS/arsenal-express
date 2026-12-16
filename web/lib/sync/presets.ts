@@ -3,7 +3,7 @@
 // the browser preview and the CapCut export (KFTypeScaleX / KFTypePositionX keyframes).
 // That keeps them free, version-agnostic and identical in both places.
 
-export type AnimationId = 'none' | 'zoom_suave' | 'zoom_dinamico' | 'dobrar_zoom' | 'quicar' | 'zoom_out' | 'pan'
+export type AnimationId = 'none' | 'zoom_suave' | 'zoom_dinamico' | 'dobrar_zoom' | 'quicar' | 'zoom_out' | 'pan' | 'respirar' | 'travelling' | 'pendulo' | 'revelar'
 export type TransitionId = 'cut' | 'fusao' | 'flash_branco' | 'flash_preto' | 'empurrar' | 'afastar'
 export type PickMode = 'variado' | 'fixo'
 
@@ -106,6 +106,40 @@ export const ANIMATIONS: AnimationPreset[] = [
       return { scale: 1.2, x: -0.12 + 0.24 * (0.7 * p + 0.3 * easeInOut(p)) }
     },
     samples: (dur) => evenly(dur, 8),
+  },
+  {
+    id: 'respirar',
+    label: 'Respirar',
+    hint: 'Aproxima e retorna suavemente',
+    pose: (s, dur) => ({ scale: 1 + 0.14 * Math.sin(Math.PI * s / dur) ** 2, x: 0 }),
+    samples: dur => evenly(dur, 16),
+  },
+  {
+    id: 'travelling',
+    label: 'Travelling',
+    hint: 'Avança com um deslize lateral',
+    pose: (s, dur) => {
+      const p = easeInOut(s / dur)
+      return { scale: 1.08 + 0.16 * p, x: -0.06 + 0.2 * p }
+    },
+    samples: dur => evenly(dur, 16),
+  },
+  {
+    id: 'pendulo',
+    label: 'Pêndulo',
+    hint: 'Desliza de um lado ao outro e volta',
+    pose: (s, dur) => ({ scale: 1.15, x: 0.12 * Math.cos(2 * Math.PI * s / dur) }),
+    samples: dur => evenly(dur, 20),
+  },
+  {
+    id: 'revelar',
+    label: 'Revelar',
+    hint: 'Abre o quadro e centraliza a cena',
+    pose: (s, dur) => {
+      const remaining = 1 - easeInOut(s / dur)
+      return { scale: 1 + 0.26 * remaining, x: 0.18 * remaining }
+    },
+    samples: dur => evenly(dur, 16),
   },
 ]
 

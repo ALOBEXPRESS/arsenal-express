@@ -423,7 +423,11 @@ export default function ProjectPage({ params }: ProjectPageProps) {
     }
   }
 
-  const portrait = (tracks.sub.source_settings?.output_format || project.settings?.output_format) === '9:16'
+  const outputFormat = tracks.sub.source_settings?.output_format || project.settings?.output_format || 'auto'
+  const firstMedia = timeline[0]?.videoAsset || timeline[0]?.imageAsset
+  const portrait = outputFormat === '9:16'
+  const verticalFrame = portrait || (outputFormat === 'auto' &&
+    Number(firstMedia?.metadata?.height) > Number(firstMedia?.metadata?.width))
   const mediaBin = (
         <aside
           ref={sidebarRef}
@@ -497,7 +501,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                   audioClips={tracks.audioClips}
                   adjustments={tracks.adjustments}
                   transitionDuration={syncSettings.transition.duration}
-                  format={tracks.sub.source_settings?.output_format || project.settings?.output_format || 'auto'}
+                  format={outputFormat}
                   savingFormat={setOutputFormat.isPending}
                   onFormatChange={format => setOutputFormat.mutate({ id, format, subId }, { onError: () => toast.error('Não foi possível salvar a proporção.') })}
                   onSelectScene={sceneId=>{select({kind:'scene',id:sceneId});setInspectorCollapsed(false)}}
@@ -613,7 +617,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
             timelines={exportTimelines}
             activeSubId={subId}
             settings={syncSettings}
-            outputFormat={tracks.sub.source_settings?.output_format || project.settings?.output_format || 'auto'}
+            outputFormat={outputFormat}
             extraAssets={assets?.filter((a) => a.type === 'asset')}
             disabled={!hasTimeline}
           />
@@ -753,6 +757,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
       </div>
 
       <SceneEditor
+        frameRatio={outputFormat === '1:1' ? 1 : verticalFrame ? 9 / 16 : 16 / 9}
         open={showSceneEditor}
         onOpenChange={setShowSceneEditor}
         projectId={id}

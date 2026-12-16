@@ -21,12 +21,13 @@ import {
   type AnimationParams,
   type TransitionId,
 } from '@/lib/sync/presets'
-import { animationPose, poseToTransform } from '@/lib/sync/visual'
+import { clipPose, poseToTransform } from '@/lib/sync/visual'
 import { clipRate, formatClock, sceneProps } from '@/lib/timeline'
 import { AnimationParamsControls, PropSlider } from '@/components/editor/PropControls'
 import { cn } from '@/lib/utils'
 
 interface SceneEditorProps {
+  frameRatio: number
   open: boolean
   onOpenChange: (open: boolean) => void
   projectId: string
@@ -66,6 +67,7 @@ function NoneTile({ selected, onSelect, label, icon }: { selected: boolean; onSe
 export function SceneEditor({
   open,
   onOpenChange,
+  frameRatio,
   projectId,
   scene,
   sceneCount,
@@ -130,7 +132,7 @@ export function SceneEditor({
     }
     let raf = 0
     const start = performance.now()
-    const loop = Math.max(1.5, Math.min(duration, 6))
+    const loop = Math.max(0.5, duration)
     const tick = (now: number) => {
       setPreviewT(((now - start) / 1000) % loop)
       raf = requestAnimationFrame(tick)
@@ -181,7 +183,7 @@ export function SceneEditor({
   }
 
   const maxDuration = Math.max(30, Math.ceil(duration + 5))
-  const pose = animationPose(animation, previewT, Math.max(1.5, Math.min(duration, 6)), params)
+  const pose = clipPose(animation, previewT, duration, { ...(scene ? sceneProps(scene) : {}), anim: params })
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -189,8 +191,10 @@ export function SceneEditor({
         {/* Hero: live monitor of the scene */}
         <div className="relative aspect-video w-full overflow-hidden border-b border-border bg-black">
           {thumb ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={thumb} alt={selected?.filename || ''} className="absolute inset-0 h-full w-full object-contain" style={{ transform: poseToTransform(pose) }} />
+            <div className="relative mx-auto h-full overflow-hidden" style={{ aspectRatio: frameRatio }}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={thumb} alt={selected?.filename || ''} className="absolute inset-0 h-full w-full object-cover" style={{ transform: poseToTransform(pose) }} />
+            </div>
           ) : (
             <div className="grain absolute inset-0 flex items-center justify-center text-muted-foreground">Escolha um clipe</div>
           )}
@@ -299,6 +303,7 @@ export function SceneEditor({
                   preset={a}
                   thumb={thumb}
                   role="radio"
+                  duration={duration}
                   params={params}
                   selected={animation === a.id}
                   onToggle={() => setAnimation(a.id)}

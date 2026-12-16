@@ -23,7 +23,7 @@ import {
   type TimedScene,
 } from '@/lib/timeline'
 import { normalizeTransition } from '@/lib/sync/presets'
-import { animationPose, poseToTransform, transitionStyle } from '@/lib/sync/visual'
+import { clipPose, poseToTransform, transitionStyle } from '@/lib/sync/visual'
 import { usePlayhead } from '@/lib/stores/playhead'
 import { adjustmentsAt, adjustStyle } from '@/lib/sync/adjust'
 import { cn } from '@/lib/utils'
@@ -218,18 +218,17 @@ export function VideoPreview({
   // Fallback for assets uploaded before width/height were stored: read the loaded <video>
   const [probedVertical, setProbedVertical] = useState(false)
 
-  // Output frame: explicit format, else follow the clips (majority vertical → 9:16)
+  // Output frame: explicit format, else follow the clips (first clip vertical → 9:16)
   const aspect = useMemo(() => {
     if (format === '9:16') return { w: 9, h: 16 }
     if (format === '16:9') return { w: 16, h: 9 }
     if (format === '1:1') return { w: 1, h: 1 }
-    const dims = assets
-      .filter((a) => a.type === 'video')
-      .map((a) => ({ w: Number(a.metadata?.width) || 0, h: Number(a.metadata?.height) || 0 }))
-      .filter((d) => d.w && d.h)
-    const vertical = dims.length ? dims.filter((d) => d.h > d.w).length * 2 >= dims.length : probedVertical
+    const first = timeline[0]?.videoAsset || timeline[0]?.imageAsset
+    const w = Number(first?.metadata?.width)
+    const h = Number(first?.metadata?.height)
+    const vertical = w && h ? h > w : probedVertical
     return vertical ? { w: 9, h: 16 } : { w: 16, h: 9 }
-  }, [format, assets, probedVertical])
+  }, [format, timeline, probedVertical])
 
   const fullscreenRef = useRef<HTMLDivElement>(null)
   const monitorRef = useRef<HTMLDivElement>(null)
@@ -301,16 +300,8 @@ export function VideoPreview({
         // Clip animation: pose computed from the master clock and written straight to the
         // compositor-friendly transform (no React render, no WAAPI restart at the cut)
         const since = t - item.start
-        const animPose = animationPose(item.scene.animation_type, since, item.duration, sceneProps(item.scene).anim)
         const props = sceneProps(item.scene)
-        // Merge manual transform (scale/x/y/rotation) with animation pose
-        const finalPose = {
-          scale: (props.scale ?? 1) * animPose.scale,
-          x: (props.x ?? 0) + animPose.x,
-          y: props.y,
-          rotation: props.rotation,
-        }
-        host.style.transform = poseToTransform(finalPose)
+        host.style.transform = poseToTransform(clipPose(item.scene.animation_type, since, item.duration, props))
 
         const el = host.querySelector('video')
         if (!el) return
@@ -711,7 +702,7 @@ export function VideoPreview({
                 <div ref={hostRefs[slot]} data-scene={k ?? ''} data-anim-host className="absolute inset-0 will-change-transform" style={{filter:sceneFilterCss(item?.scene.metadata,stage.h)}}>
                   {still ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={still.url} alt={still.filename} className={cn("absolute inset-0 h-full w-full", format === 'auto' ? 'object-contain' : 'object-cover')} />
+                    <img src={still.url} alt={still.filename} className="absolute inset-0 h-full w-full object-cover" />
                   ) : (
                     <video
                       key={`${item?.scene.id}:${item?.trim}:${item?.duration}:${item?.rate}`}
@@ -724,7 +715,7 @@ export function VideoPreview({
                         if (item) v.currentTime = item.trim + Math.max(0, Math.min(item.duration, clockRef.current - item.start)) * item.rate
                         if (v.videoWidth && v.videoHeight) setProbedVertical(v.videoHeight > v.videoWidth)
                       }}
-                      className={cn("absolute inset-0 h-full w-full", format === 'auto' ? 'object-contain' : 'object-cover')}
+                      className="absolute inset-0 h-full w-full object-cover"
                     />
                   )}
                 </div>

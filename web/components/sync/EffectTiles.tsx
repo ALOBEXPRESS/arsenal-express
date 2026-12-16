@@ -96,6 +96,7 @@ export function AnimationTile({
   onToggle,
   thumb,
   role,
+  duration = 3,
   params,
 }: {
   preset: AnimationPreset
@@ -103,10 +104,11 @@ export function AnimationTile({
   onToggle: () => void
   thumb?: string
   role?: 'checkbox' | 'radio'
+  duration?: number
   params?: Partial<AnimationParams>
 }) {
   const [hover, setHover] = useState(false)
-  const period = 3
+  const period = Math.max(0.5, duration)
   const t = useLoopTime(hover || selected, period)
   const pose = animationPose(preset.id, t, period, params)
   return (

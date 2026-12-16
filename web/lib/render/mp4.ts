@@ -1,6 +1,6 @@
-import { transitionStyle } from '@/lib/sync/visual'
+import { clipPose, transitionStyle } from '@/lib/sync/visual'
 import { normalizeTransition } from '@/lib/sync/presets'
-import { TRANSITION_DURATION } from '../timeline'
+import { sceneProps, TRANSITION_DURATION } from '../timeline'
 import {sceneFilterCss} from '@/lib/sceneFilters'
 import {drawSceneEffects} from '@/lib/sceneEffects'
 import { pitchPreservedClip } from '@/lib/audio/preservePitch'
@@ -614,40 +614,11 @@ function calculateTransform(
   srcW = 1920,
   srcH = 1080
 ): { x: number; y: number; scale: number; width: number; height: number; rotation: number } {
-  // Simple zoom animation as an example
-  const progress = scene.duration > 0 ? sceneTime / scene.duration : 0
-  const baseScale = Math.max(canvasW / srcW, canvasH / srcH)
-
-  let animScale = 1
-  let animX = 0
-
-  // Apply animation type
-  switch (scene.scene.animation_type) {
-    case 'zoom_suave':
-      animScale = 1 + progress * 0.1
-      break
-    case 'zoom_out':
-      animScale = 1.1 - progress * 0.1
-      break
-    case 'pan':
-      animX = progress * 0.1 // fraction of half-canvas
-      break
-    // Add more animation types as needed
-  }
-
-  // Read manual transform from scene metadata
-  const meta = (scene.scene.metadata || {}) as Record<string, unknown>
-  const manualScale = typeof meta.scale === 'number' ? meta.scale : 1
-  const manualX = typeof meta.x === 'number' ? meta.x : 0
-  const manualY = typeof meta.y === 'number' ? meta.y : 0
-  const manualRotation = typeof meta.rotation === 'number' ? meta.rotation : 0
-
-  // Merge: manual scale multiplies animation scale, manual X/Y adds to animation X
-  const finalScale = baseScale * manualScale * animScale
-  const x = (canvasW - srcW * finalScale) / 2 + (manualX + animX) * (canvasW / 2)
-  const y = (canvasH - srcH * finalScale) / 2 - manualY * (canvasH / 2)
-
-  return { x, y, scale: finalScale, width: srcW, height: srcH, rotation: manualRotation }
+  const pose = clipPose(scene.scene.animation_type, sceneTime, scene.duration, sceneProps(scene.scene))
+  const scale = Math.max(canvasW / srcW, canvasH / srcH) * pose.scale
+  const x = (canvasW - srcW * scale + pose.x * canvasW) / 2
+  const y = (canvasH - srcH * scale - pose.y * canvasH) / 2
+  return { x, y, scale, width: srcW, height: srcH, rotation: pose.rotation }
 }
 
 /**

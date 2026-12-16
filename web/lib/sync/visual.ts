@@ -1,3 +1,4 @@
+import type { SceneProps } from '@/types/project'
 // Visual math shared by the preview monitor and the effect picker tiles,
 // so what you see in the picker is exactly what plays (and what goes to CapCut).
 import { ANIMATION_BY_ID, normalizeAnimation, poseWithParams, type AnimationParams, type TransitionId } from './presets'
@@ -13,11 +14,21 @@ export function animationPose(
   return poseWithParams(preset, local, duration, params)
 }
 
+export function clipPose(id: string | null | undefined, local: number, duration: number, props: SceneProps) {
+  const motion = animationPose(id, local, duration, props.anim)
+  return {
+    scale: (props.scale ?? 1) * motion.scale,
+    x: (props.x ?? 0) + motion.x,
+    y: props.y ?? 0,
+    rotation: props.rotation ?? 0,
+  }
+}
+
 export function poseToTransform(p: { scale: number; x: number; y?: number; rotation?: number }, extraScale = 1) {
   // translate3d + rounded scale → composited on the GPU, no sub-pixel shimmer
   const y = p.y !== undefined ? p.y : 0
   const rot = p.rotation !== undefined ? p.rotation : 0
-  const translateY = `, ${(y * 50).toFixed(3)}%`
+  const translateY = `, ${(-y * 50).toFixed(3)}%`
   const rotate = rot !== 0 ? ` rotate(${rot}deg)` : ''
   return `translate3d(${(p.x * 50).toFixed(3)}%${translateY}, 0) scale(${(p.scale * extraScale).toFixed(4)})${rotate}`
 }
