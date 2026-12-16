@@ -1,3 +1,4 @@
+import { isAllowedOrigin } from '@/lib/requestOrigin'
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { effectiveApiKey } from '@/lib/apiCredentials'
@@ -16,7 +17,7 @@ const musicPrompt = `Você é compositor de trilhas instrumentais para cenas com
 
 export async function POST(request: Request) {
   const fail = (error: string, status: number) => NextResponse.json({ error }, { status })
-  if (request.headers.get('origin') !== new URL(request.url).origin) return fail('Origem inválida.', 403)
+  if (!isAllowedOrigin(request)) return fail('Origem inválida.', 403)
   const client = await createClient()
   const { data: { user } } = await client.auth.getUser()
   if (!user) return fail('Entre na sua conta.', 401)

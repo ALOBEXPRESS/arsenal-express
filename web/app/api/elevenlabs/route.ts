@@ -1,3 +1,4 @@
+import { isAllowedOrigin } from '@/lib/requestOrigin'
 import { fitDaydreamPrompt } from '@/lib/musicPrompt'
 import {NextResponse} from 'next/server'
 import {z} from 'zod'
@@ -16,7 +17,7 @@ async function account(){
 export const maxDuration = 180
 export async function POST(request: Request) {
  const fail = (error:string,status:number)=>NextResponse.json({error},{status})
- if(request.headers.get('origin')!==new URL(request.url).origin)return fail('Origem inválida.',403)
+ if(!isAllowedOrigin(request))return fail('Origem inválida.',403)
  const user=await account()
  if(!user)return fail('Entre na sua conta.',401)
  const parsed=z.discriminatedUnion('action',[
