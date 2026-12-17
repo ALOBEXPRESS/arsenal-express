@@ -219,6 +219,7 @@ function ClipBlock({ loadingMedia, item, snapTo = [], pps, active, selected, dra
   const name = media?.filename.replace(/\.[^.]+$/, '') || item.scene.narration_text
   const compact = width < 90
   const narrow = width < 36
+  const imageScene = !!item.scene.image_asset_id && !item.scene.video_asset_id
   const [draft, setDraft] = useState<{ duration: number; trim: number } | null>(null)
   const d = draft?.duration ?? item.duration
 
@@ -246,9 +247,9 @@ function ClipBlock({ loadingMedia, item, snapTo = [], pps, active, selected, dra
         latest = { duration: end - item.start, trim: item.trim }
       } else {
         const rate = item.rate || 1
-        const start = snap(item.start + dt, item.start - item.trim / rate, item.start + item.duration - 0.2)
+        const start = snap(item.start + dt, imageScene ? item.start - 3600 : item.start - item.trim / rate, item.start + item.duration - 0.2)
         const delta = start - item.start
-        latest = { trim: Math.max(0, item.trim + motionTime(item, delta) * rate), duration: item.duration - delta }
+        latest = { trim: imageScene ? item.trim : Math.max(0, item.trim + motionTime(item, delta) * rate), duration: item.duration - delta }
       }
       setDraft(latest)
     }
@@ -311,13 +312,13 @@ function ClipBlock({ loadingMedia, item, snapTo = [], pps, active, selected, dra
         top: 4,
         // During a left-edge drag, move the left edge with the pointer while
         // leaving the right edge in place. The timeline closes the gap on commit.
-        left: (item.start + (draft ? (draft.trim - item.trim) / (item.rate || 1) : 0)) * pps + 2,
+        left: (item.start + (draft ? (imageScene ? item.duration - draft.duration : (draft.trim - item.trim) / (item.rate || 1)) : 0)) * pps + 2,
         width: Math.max(2, d * pps - 4),
         minWidth: 2
       }}
     >
       {/* Background with gradient overlay */}
-      {(loadingMedia || (thumb && loaded?.url !== thumb)) ? (
+      {(loadingMedia || (!!item.scene.image_asset_id && !item.imageAsset) || (thumb && loaded?.url !== thumb)) ? (
         <div className="absolute inset-0 grid place-items-center bg-surface-2"><Loader2 aria-label="Carregando miniatura" className="h-5 w-5 text-brand-cyan motion-safe:animate-spin" /></div>
       ) : thumb && loaded?.ok ? (
         <>
@@ -442,7 +443,7 @@ function ClipBlock({ loadingMedia, item, snapTo = [], pps, active, selected, dra
       </span>}
       {/* Trim handles with visual indicators */}
       <span
-        style={{ width: Math.min(12, Math.max(0, (d * pps - 8) / 2)) }}
+        style={{ width: Math.max(1, Math.min(12, (d * pps - 2) / 3)) }}
         className="absolute inset-y-0 left-0 cursor-ew-resize bg-gradient-to-r from-brand-cyan/0 via-brand-cyan/20 to-transparent opacity-0 transition-opacity hover:opacity-100 active:opacity-100 group-hover:opacity-60"
         aria-label="Arraste para cortar início"
         onPointerDown={(e) => beginTrim(e, 'start')}
@@ -450,7 +451,7 @@ function ClipBlock({ loadingMedia, item, snapTo = [], pps, active, selected, dra
         <div className="absolute left-1 top-1/2 h-8 w-0.5 -translate-y-1/2 rounded-full bg-brand-cyan shadow-lg shadow-brand-cyan/50" />
       </span>
       <span
-        style={{ width: Math.min(12, Math.max(0, (d * pps - 8) / 2)) }}
+        style={{ width: Math.max(1, Math.min(12, (d * pps - 2) / 3)) }}
         className="absolute inset-y-0 right-0 cursor-ew-resize bg-gradient-to-l from-brand-cyan/0 via-brand-cyan/20 to-transparent opacity-0 transition-opacity hover:opacity-100 active:opacity-100 group-hover:opacity-60"
         aria-label="Arraste para cortar fim"
         onPointerDown={(e) => beginTrim(e, 'end')}
@@ -1757,6 +1758,7 @@ export function Timeline({
     if (freezing.current || !item.videoAsset) return
     if (frameHold(item.scene, item.duration)) { toast.info('Remova o congelamento anterior antes de criar uma nova cena.'); return }
     freezing.current = true
+    const loadingToast = toast.loading('Criando quadro congelado…')
     let right: Scene | undefined
     let uploaded = false
     try {
@@ -1825,6 +1827,7 @@ export function Timeline({
         description: (error instanceof Error ? error.message : 'Tente novamente.') + (uploaded ? ' A imagem capturada ficou na biblioteca.' : ''),
       })
     } finally {
+      toast.dismiss(loadingToast)
       freezing.current = false
     }
   }, [projectId, subId, scenes, patchScene, uploadAsset, splitScene, undoSplit, insertScene, select, onSeek])
