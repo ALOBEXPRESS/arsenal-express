@@ -218,6 +218,7 @@ function ClipBlock({ loadingMedia, item, snapTo = [], pps, active, selected, dra
   const anim = ANIMATION_BY_ID.get(normalizeAnimation(item.scene.animation_type) as never)
   const name = media?.filename.replace(/\.[^.]+$/, '') || item.scene.narration_text
   const compact = width < 90
+  const narrow = width < 36
   const [draft, setDraft] = useState<{ duration: number; trim: number } | null>(null)
   const d = draft?.duration ?? item.duration
 
@@ -410,7 +411,7 @@ function ClipBlock({ loadingMedia, item, snapTo = [], pps, active, selected, dra
       </div>
 
       {/* Action buttons */}
-      <div className={cn('absolute z-20 bottom-2 flex gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100', compact ? 'right-0.5' : 'right-2')}>
+      {!narrow && <div className={cn('absolute z-20 bottom-2 flex gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100', compact ? 'right-0.5' : 'right-2')}>
         {!compact && <button
           type="button"
           onClick={(e) => {
@@ -433,7 +434,7 @@ function ClipBlock({ loadingMedia, item, snapTo = [], pps, active, selected, dra
         >
           <Trash2 className="h-3.5 w-3.5" />
         </button>
-      </div>
+      </div>}
 
       {hold && <span className="pointer-events-none absolute inset-y-0 overflow-hidden border-x border-brand-cyan bg-brand-cyan/20"
         style={{ left: hold.start * pps, width: hold.duration * pps }}>
@@ -441,7 +442,7 @@ function ClipBlock({ loadingMedia, item, snapTo = [], pps, active, selected, dra
       </span>}
       {/* Trim handles with visual indicators */}
       <span
-        style={{ width: Math.max(1, Math.min(12, Math.max(2, d * pps - 4) / 2)) }}
+        style={{ width: Math.min(12, Math.max(0, (d * pps - 8) / 2)) }}
         className="absolute inset-y-0 left-0 cursor-ew-resize bg-gradient-to-r from-brand-cyan/0 via-brand-cyan/20 to-transparent opacity-0 transition-opacity hover:opacity-100 active:opacity-100 group-hover:opacity-60"
         aria-label="Arraste para cortar início"
         onPointerDown={(e) => beginTrim(e, 'start')}
@@ -449,7 +450,7 @@ function ClipBlock({ loadingMedia, item, snapTo = [], pps, active, selected, dra
         <div className="absolute left-1 top-1/2 h-8 w-0.5 -translate-y-1/2 rounded-full bg-brand-cyan shadow-lg shadow-brand-cyan/50" />
       </span>
       <span
-        style={{ width: Math.max(1, Math.min(12, Math.max(2, d * pps - 4) / 2)) }}
+        style={{ width: Math.min(12, Math.max(0, (d * pps - 8) / 2)) }}
         className="absolute inset-y-0 right-0 cursor-ew-resize bg-gradient-to-l from-brand-cyan/0 via-brand-cyan/20 to-transparent opacity-0 transition-opacity hover:opacity-100 active:opacity-100 group-hover:opacity-60"
         aria-label="Arraste para cortar fim"
         onPointerDown={(e) => beginTrim(e, 'end')}
