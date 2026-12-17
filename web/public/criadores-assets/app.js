@@ -153,6 +153,7 @@ const TIPOS = [
 ];
 const TIPO = Object.fromEntries(TIPOS.map((t) => [t.id, t]));
 const PLATFORMS = {
+  youtube: { label: 'YouTube', profile: u => 'https://www.youtube.com/@' + encodeURIComponent(u) },
   tiktok: { label: 'TikTok', profile: (u) => `https://www.tiktok.com/@${u}` },
   instagram: { label: 'Instagram', profile: (u) => `https://www.instagram.com/${u}/` },
   facebook: { label: 'Facebook', profile: (u) => /^\d+$/.test(u) ? `https://www.facebook.com/profile.php?id=${u}` : `https://www.facebook.com/${u}` },
@@ -319,6 +320,7 @@ function allProducts() { return uniqTags(S.creators.flatMap((c) => c.products ||
 function parseProfileInput(raw, fallbackPlatform = 'tiktok') {
   let s = String(raw || '').trim();
   if (!s) return { empty: true };
+  if (fallbackPlatform === 'youtube' && /^@?[\p{L}\p{M}\p{N}._-]{1,30}$/u.test(s)) return { platform: 'youtube', username: s.replace(/^@/, ''), plain: true, sourceUrl: '' };
   if (/^@?[\w.]{1,40}$/.test(s) && !/^[\w-]+\.(com|net|br|io)$/i.test(s)) {
     const username = s.replace(/^@/, '').toLowerCase();
     if (/^\.|\.$/.test(username)) return { error: 'Usuário inválido.' };
@@ -358,6 +360,11 @@ function parseProfileInput(raw, fallbackPlatform = 'tiktok') {
     const isVid = ['reel', 'p', 'tv'].includes(parts[1]) && parts[2];
     return { platform: 'instagram', username, sourceUrl: clean, videoUrl: isVid ? clean : null };
   }
+  if (host === 'youtube.com') {
+    const handle = parts[0] || '';
+    if (!/^@[\p{L}\p{M}\p{N}._-]{1,30}$/u.test(handle)) return { platform: 'youtube', error: 'Cole o link do canal com @, inclusive o da aba Shorts.' };
+    return { platform: 'youtube', username: handle.slice(1), sourceUrl: PLATFORMS.youtube.profile(handle.slice(1)) };
+  }
   if (host === 'facebook.com' || host === 'fb.com') {
     const username = parts[0] === 'profile.php' ? u.searchParams.get('id') : parts[0];
     if (!username || !/^[\w.]{1,100}$/.test(username) || ['watch', 'reel', 'reels', 'share', 'groups', 'pages'].includes(username.toLowerCase())) {
@@ -365,7 +372,7 @@ function parseProfileInput(raw, fallbackPlatform = 'tiktok') {
     }
     return { platform: 'facebook', username: username.toLowerCase(), sourceUrl: u.href };
   }
-  return { error: 'Cole um link do TikTok, Instagram ou Facebook.' };
+  return { error: 'Cole um link do TikTok, Instagram, Facebook ou YouTube.' };
 }
 
 function parseVideoLink(raw) {
@@ -828,7 +835,7 @@ function renderSidebar() {
   $('#filters').innerHTML = `
     <div class="side-title"><span>Filtros</span>${anyFilter ? '<button class="link-btn" data-action="clear-filters">Limpar</button>' : ''}</div>
     <div class="seg seg-full" role="group" aria-label="Rede">
-      ${[['', 'Todas'], ['tiktok', 'TikTok'], ['instagram', 'Instagram'], ['facebook', 'Facebook']].map(([v, l]) => `<button class="seg-btn ${f.platform === v ? 'is-on' : ''}" data-action="filter-platform" data-v="${v}" aria-pressed="${f.platform === v}">${l}</button>`).join('')}
+      ${[['', 'Todas'], ['tiktok', 'TikTok'], ['instagram', 'Instagram'], ['facebook', 'Facebook'], ['youtube', 'YouTube']].map(([v, l]) => `<button class="seg-btn ${f.platform === v ? 'is-on' : ''}" data-action="filter-platform" data-v="${v}" aria-pressed="${f.platform === v}">${l}</button>`).join('')}
     </div>
     <label class="field"><span class="label">Tipo</span>
       <select class="input select" data-filter="tipo"><option value="">Todos</option>${TIPOS.map((t) => `<option value="${t.id}" ${f.tipo === t.id ? 'selected' : ''}>${t.label}</option>`).join('')}</select></label>
@@ -858,7 +865,7 @@ function renderStats() {
   const negotiating = cs.filter((c) => ['convite', 'amostra', 'postou'].includes(c.status)).length;
   const due = cs.filter(isDue).length;
   const tiles = [
-    { label: 'Criadores', value: cs.length, sub: `${tk} TikTok · ${cs.filter(c => c.platform === 'instagram').length} Instagram · ${cs.filter(c => c.platform === 'facebook').length} Facebook` },
+    { label: 'Criadores', value: cs.length, sub: `${tk} TikTok · ${cs.filter(c => c.platform === 'instagram').length} Instagram · ${cs.filter(c => c.platform === 'facebook').length} Facebook · ${cs.filter(c => c.platform === 'youtube').length} YouTube` },
     { label: 'Vídeos salvos', value: S.videos.length, sub: `${files} arquivo${files === 1 ? '' : 's'} · ${S.videos.length - files} link${S.videos.length - files === 1 ? '' : 's'}` },
     { label: 'Parceiros ativos', value: partners, sub: `${negotiating} em negociação` },
     { label: 'Follow-ups', value: due, sub: due ? 'para hoje ou atrasados' : 'tudo em dia', alert: due > 0, action: 'followups' },
@@ -1009,7 +1016,7 @@ function renderMainInner() {
   renderViewHead(list.length, list.length === 1 ? 'criador' : 'criadores');
 
   if (!S.creators.length) {
-    content.innerHTML = emptyHTML({ title: 'Seu painel está vazio', text: 'Cole o link de um perfil do TikTok, Instagram ou Facebook e a foto, o @ e o link entram sozinhos.' });
+    content.innerHTML = emptyHTML({ title: 'Seu painel está vazio', text: 'Cole o link de um perfil do TikTok, Instagram, Facebook ou YouTube e a foto, o @ e o link entram sozinhos.' });
     return;
   }
   if (S.view === 'kanban') { renderKanban(content, list); hydrate(content); return; }
@@ -1282,6 +1289,7 @@ function drawerInfo(c) {
         <label class="field span-2"><span class="label">Bio</span><textarea class="input textarea" data-field="bio">${esc(c.bio || '')}</textarea></label>
         <button type="button" class="btn btn-ghost" data-action="refresh-public-profile">Buscar dados públicos · ${PLATFORMS[c.platform].label}</button>
       ` : ''}
+      ${c.platform === 'youtube' ? `<label class="field"><span class="label">Vídeos publicados</span><input class="input" data-field="posts" data-count value="${esc(c.posts ?? '')}"></label><label class="field span-2"><span class="label">Descrição do canal</span><textarea class="input textarea" data-field="bio">${esc(c.bio || '')}</textarea></label><button type="button" class="btn btn-ghost" data-action="refresh-public-profile">Atualizar dados do YouTube</button>` : ''}
       ${c.platform === 'facebook' ? `
         <label class="field"><span class="label">Seguindo</span><input class="input" data-field="following" data-count value="${esc(c.following ?? '')}" inputmode="decimal"></label>
         <label class="field"><span class="label">Categoria</span><input class="input" data-field="category" value="${esc(c.category || '')}"></label>
@@ -1329,7 +1337,7 @@ async function changeIdentity(c, input) {
   const username = $('[data-field="username"]', form).value.trim().replace(/^@/, '').toLowerCase();
   const platform = $('[data-field="platform"]', form).value;
   const revert = () => { $('[data-field="username"]', form).value = c.username; $('[data-field="platform"]', form).value = c.platform; };
-  if (!/^[\w.]{1,40}$/.test(username) || !PLATFORMS[platform]) { toast('Usuário inválido. Use letras, números, ponto e _.', 'warn'); revert(); return; }
+  if (!(platform === 'youtube' ? /^[\p{L}\p{M}\p{N}._-]{1,30}$/u : /^[\w.]{1,40}$/).test(username) || !PLATFORMS[platform]) { toast('Usuário inválido. Use letras, números, ponto e _.', 'warn'); revert(); return; }
   const key = handleKey(platform, username);
   if (key === c.handleKey) { $('[data-field="username"]', form).value = username; return; }
   if (S.creators.some((x) => x.handleKey === key && x.id !== c.id)) { toast(`@${username} já está no painel.`, 'warn'); revert(); return; }
@@ -1515,6 +1523,7 @@ function openAddModal(prefill = '') {
           <button class="seg-btn" data-m="plat" data-v="tiktok">${ico('tiktok', 14)}TikTok</button>
           <button class="seg-btn" data-m="plat" data-v="instagram">${ico('instagram', 14)}Instagram</button>
           <button class="seg-btn" data-m="plat" data-v="facebook">${ico('facebook', 14)}Facebook</button>
+          <button class="seg-btn" data-m="plat" data-v="youtube">${ico('youtube', 14)}YouTube</button>
         </div>
         <div class="manual-handle" id="manual-handle" hidden>
           <label class="field"><span class="label">@ do criador</span><input class="input" id="add-handle" placeholder="@usuario" autocomplete="off" spellcheck="false"></label>
@@ -1587,7 +1596,7 @@ function openAddModal(prefill = '') {
         <div class="grow">
           ${details?.displayName ? `<b>${esc(details.displayName)}</b>` : ''}
           <b class="pv-handle">@${esc(e.username)}</b>
-          ${details ? `<p class="muted small">${[[details.followers, 'seguidores'], [details.following, 'seguindo'], [details.likes, 'curtidas'], [details.posts, 'posts']].filter(([value]) => value != null).map(([value, label]) => esc(fmtCount(value)) + ' ' + label).join(' · ')}</p>` : ''}
+          ${details ? `<p class="muted small">${[[details.followers, e.platform === 'youtube' ? 'inscritos' : 'seguidores'], [details.following, 'seguindo'], [details.likes, 'curtidas'], [details.posts, e.platform === 'youtube' ? 'vídeos' : 'posts']].filter(([value]) => value != null).map(([value, label]) => esc(fmtCount(value)) + ' ' + label).join(' · ')}</p>` : ''}
           ${details?.category ? `<p>${esc(details.category)}</p>` : ''}
           ${details?.bioLink ? `<a class="small" href="${esc(details.bioLink)}" target="_blank" rel="noopener noreferrer">Link da bio</a>` : ''}
           ${details?.bio ? `<p>${esc(details.bio)}</p>` : ''}
@@ -1618,7 +1627,7 @@ function openAddModal(prefill = '') {
     }
     renderPreview();
     const profile = effective();
-    if (['tiktok', 'instagram', 'facebook'].includes(profile?.platform)) {
+    if (['tiktok', 'instagram', 'facebook', 'youtube'].includes(profile?.platform)) {
       const data = await readPublicProfile(profile.platform, profile.username).catch(() => null);
       if (seq !== resolveSeq || !data) return;
       st.publicProfile = { key: handleKey(profile.platform, profile.username), data };
@@ -1684,6 +1693,7 @@ function openAddModal(prefill = '') {
         const k = handleKey(b.p.platform, b.p.username);
         if (S.creators.some((c) => c.handleKey === k)) continue;
         const c = newCreator({ platform: b.p.platform, username: b.p.username, sourceUrl: b.p.sourceUrl, tipo, status, niches: st.niches });
+        if (c.platform === 'youtube') Object.assign(c, await readPublicProfile(c.platform, c.username).catch(() => ({})));
         try { await saveCreator(c, { silent: true, create: true }); n++; if (b.p.videoUrl) await addLinkVideo(c, b.p.videoUrl); } catch (err) { console.error(err); }
       }
       closeModal(layer); renderAll(); toast(`${n} criador${n !== 1 ? 'es' : ''} adicionado${n !== 1 ? 's' : ''}`, 'ok'); runAvatarQueue();
@@ -1693,7 +1703,7 @@ function openAddModal(prefill = '') {
     const key = handleKey(e.platform, e.username);
     if (S.creators.some((c) => c.handleKey === key)) { renderPreview(); return; }
     const c = newCreator({ platform: e.platform, username: e.username, sourceUrl: e.sourceUrl, tipo, status, niches: st.niches });
-    if (['tiktok', 'instagram', 'facebook'].includes(c.platform)) {
+    if (['tiktok', 'instagram', 'facebook', 'youtube'].includes(c.platform)) {
       const data = st.publicProfile?.key === key
         ? st.publicProfile.data
         : await readPublicProfile(c.platform, c.username).catch(() => null);
@@ -1754,7 +1764,7 @@ async function exportFlow() {
 function sanitizeCreator(raw) {
   if (!raw || typeof raw !== 'object' || !PLATFORMS[raw.platform]) return null;
   const username = str(raw.username, 60).replace(/^@/, '').toLowerCase();
-  if (!/^[\w.]{1,40}$/.test(username)) return null;
+  if (!(raw.platform === 'youtube' ? /^[\p{L}\p{M}\p{N}._-]{1,30}$/u : /^[\w.]{1,40}$/).test(username)) return null;
   const list = (a, max) => (Array.isArray(a) ? uniqTags(a.map((x) => str(x, max))) : []);
   const c = newCreator({
     platform: raw.platform, username, sourceUrl: httpUrl(raw.sourceUrl),
@@ -1935,7 +1945,7 @@ document.addEventListener('click', async (e) => {
   const c = id ? getCreator(id) : getCreator(S.openId);
   switch (a) {
     case 'refresh-public-profile':
-      if (!c || !['tiktok', 'instagram', 'facebook'].includes(c.platform)) return;
+      if (!c || !['tiktok', 'instagram', 'facebook', 'youtube'].includes(c.platform)) return;
       el.disabled = true;
       try {
         const data = await readPublicProfile(c.platform, c.username);
@@ -2025,7 +2035,7 @@ document.addEventListener('paste', (e) => {
   if (e.target.closest('input, textarea, [contenteditable]') || topModal()) return;
   const text = (e.clipboardData?.getData('text') || '').trim();
   if (!text || text.includes('\n')) return;
-  if (/(tiktok\.com|instagram\.com|instagr\.am|facebook\.com|fb\.com)/i.test(text) || /^@[\w.]{2,40}$/.test(text)) {
+  if (/(tiktok\.com|instagram\.com|instagr\.am|facebook\.com|fb\.com|youtube\.com)/i.test(text) || /^@[\w.]{2,40}$/.test(text)) {
     e.preventDefault();
     const p = parseProfileInput(text, S.prefs.lastPlatform);
     // vídeo colado com a gaveta aberta → salva no criador aberto

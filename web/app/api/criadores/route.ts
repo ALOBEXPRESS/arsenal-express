@@ -5,6 +5,7 @@ import { client, signR2Read, signR2Upload, deleteR2Object } from '@/lib/storage/
 
 const fileId = z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/)
 const command = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('youtubeProfile'), id: z.string().regex(/^[\p{L}\p{M}\p{N}._-]{1,30}$/u) }),
   z.object({ action: z.literal('load') }),
   z.object({ action: z.literal('tiktokProfile'), id: z.string().regex(/^[a-z0-9_.]{1,40}$/i) }),
   z.object({ action: z.literal('instagramProfile'), id: z.string().regex(/^[a-z0-9_][a-z0-9_.]{0,29}$/i) }),
@@ -70,6 +71,30 @@ export async function POST(request: Request) {
   const parsed = command.safeParse(await request.json().catch(() => null))
   if (!parsed.success) return new Response(null, { status: 400 })
   const input = parsed.data
+  if (input.action === 'youtubeProfile') {
+    try {
+      const response = await fetch('https://www.youtube.com/@' + encodeURIComponent(input.id) + '?hl=en', {
+        signal: AbortSignal.timeout(8000), headers: { 'Accept-Language': 'en' },
+      })
+      if (!response.ok) throw new Error('Channel unavailable')
+      const html = await response.text()
+      const initial = html.match(/var ytInitialData\s*=\s*([\s\S]*?);\s*<\/script>/)
+      const data = initial && JSON.parse(initial[1])
+      const channel = data?.metadata?.channelMetadataRenderer
+      if (!channel?.title) throw new Error('Missing channel metadata')
+      const header = JSON.stringify(data.header || {})
+      function count(label: string) {
+        const match = header.match(new RegExp('([\\d,.]+)\\s*([KMB]?)\\s+' + label + '\\b', 'i'))
+        if (!match) return null
+        const multiplier: Record<string, number> = { K: 1000, M: 1000000, B: 1000000000 }
+        return Math.round(Number(match[1].replace(/,/g, '')) * (multiplier[match[2].toUpperCase()] || 1))
+      }
+      return Response.json({ displayName: channel.title, bio: channel.description, photo: channel.avatar?.thumbnails?.[0]?.url,
+        followers: count('subscribers?'), posts: count('videos?') })
+    } catch {
+      return Response.json({ error: 'Não foi possível consultar este canal do YouTube.' }, { status: 502 })
+    }
+  }
   if (input.action === 'tiktokProfile') {
     try {
       const response = await fetch('https://www.tiktok.com/@' + encodeURIComponent(input.id), {
