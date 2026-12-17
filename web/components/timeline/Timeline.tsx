@@ -1847,7 +1847,7 @@ export function Timeline({
       const key = e.key.toLowerCase()
       const historyShortcut = (e.ctrlKey || e.metaKey) && (key === "z" || key === "y")
       if (!historyShortcut && target?.closest('input:not([type=range]), textarea, select, [contenteditable="true"], [role="textbox"]')) return
-      if (!e.ctrlKey && !e.metaKey && !e.altKey && !target?.closest('input, select, textarea, [role="slider"], button, [contenteditable="true"]')) {
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && !target?.closest('input, select, textarea, [role="slider"], [contenteditable="true"]')) {
         const time = usePlayhead.getState().time
         if (key === 'arrowright' || key === 'arrowleft') {
           e.preventDefault()
