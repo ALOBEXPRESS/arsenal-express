@@ -2,3 +2,6 @@
   base = "web"
   command = "pnpm build"
   publish = ".next"
+
+[[plugins]]
+  package = "@netlify/plugin-nextjs"
