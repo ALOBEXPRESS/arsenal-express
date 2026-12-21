@@ -1,0 +1,90 @@
+import { notFound, redirect } from 'next/navigation'
+import { createClient } from '@/lib/supabase/server'
+
+export const dynamic = 'force-dynamic'
+
+const usd = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'USD' })
+const money = (value: number | null) => value === null ? 'Indisponível' : usd.format(value)
+
+function amount(value: unknown): number | null {
+  if ((typeof value !== 'string' && typeof value !== 'number') || String(value).trim() === '') return null
+  const number = Number(value)
+  return Number.isFinite(number) && number >= 0 ? number : null
+}
+
+type Invoice = { number: number; period_start: string; period_end: string; charges_total: number; credits_total: number; total: number }
+
+async function invoices(token: string) {
+  const response = await fetch('https://api.heroku.com/account/invoices', {
+    headers: { Accept: 'application/vnd.heroku+json; version=3', Authorization: 'Bearer ' + token },
+    cache: 'no-store',
+    redirect: 'error',
+    signal: AbortSignal.timeout(8000),
+  })
+  if (!response.ok) throw new Error('Invoice request failed')
+  const data: unknown = await response.json()
+  if (!Array.isArray(data)) throw new Error('Invalid invoice response')
+  return (data as Invoice[]).sort((a, b) => b.number - a.number).slice(0, 6)
+}
+
+export default async function HerokuUsagePage() {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) redirect('/login')
+  const { data, error } = await supabase.rpc('system_access_status')
+  if (error || data?.isAdmin !== true) notFound()
+
+  const used = amount(process.env.HEROKU_USAGE_USD)
+  const credits = amount(process.env.HEROKU_CREDITS_USD)
+  const budget = amount(process.env.HEROKU_MONTHLY_BUDGET_USD)
+  const asOf = process.env.HEROKU_USAGE_AS_OF
+  const remaining = budget === null || used === null ? null : Math.max(0, budget - used)
+  const percent = used === null || budget === null || budget <= 0 ? null : Math.round(100 * used / budget)
+  const token = process.env.HEROKU_BILLING_TOKEN
+  const history = token ? await invoices(token).catch(() => null) : null
+
+  return (
+    <main className="mx-auto max-w-4xl space-y-6 p-6">
+      <h1 className="text-2xl font-bold">Uso do Heroku</h1>
+      <p className="text-sm text-muted-foreground">Valores da conta Heroku. Os dados abaixo refletem a última consulta manual no Billing{asOf ? ' em ' + asOf : ''}.</p>
+      <dl className="grid gap-3 sm:grid-cols-3">
+        {[
+          ['Consumo informado', used],
+          ['Saldo de créditos informado', credits],
+          ['Restante do orçamento mensal', remaining],
+        ].map(([label, value]) => (
+          <div key={String(label)} className="rounded-lg border bg-card p-4">
+            <dt className="text-sm text-muted-foreground">{label}</dt>
+            <dd className="mt-1 text-xl font-semibold">{money(value as number | null)}</dd>
+          </div>
+        ))}
+      </dl>
+      {percent !== null && (
+        <div className="space-y-2">
+          <progress className="w-full" aria-label="Uso do orçamento mensal" value={Math.min(100, percent)} max={100} />
+          <p className={percent >= 80 ? 'font-semibold text-amber-400' : 'text-muted-foreground'}>
+            {percent}% do orçamento de {money(budget)} usado. O orçamento do painel não interrompe cobranças.
+          </p>
+        </div>
+      )}
+      <a className="underline" href="https://dashboard.heroku.com/account/billing">Abrir Billing no Heroku</a>
+      <section className="space-y-3">
+        <h2 className="text-lg font-semibold">Histórico de faturas</h2>
+        {history === null ? (
+          <p className="text-sm text-muted-foreground">{token ? 'O Heroku não disponibilizou as faturas para esta autorização.' : 'Configure uma autorização de leitura para consultar as faturas.'}</p>
+        ) : history.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Nenhuma fatura disponível.</p>
+        ) : (
+          <ul className="space-y-2">{history.map(invoice => (
+            <li key={invoice.number} className="rounded-lg border p-3">
+              <div>{invoice.period_start} a {invoice.period_end}</div>
+              <div className="text-sm text-muted-foreground">
+                Bruto {money(amount(invoice.charges_total))} | Créditos aplicados {money(amount(invoice.credits_total))} | Total {money(amount(invoice.total))}
+              </div>
+            </li>
+          ))}</ul>
+        )}
+      </section>
+    </main>
+  )
+}
