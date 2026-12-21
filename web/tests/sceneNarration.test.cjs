@@ -6,12 +6,12 @@ const { syncSceneNarration: sync } = require('../lib/audio/syncSceneNarration.ts
 const scene = (id, start, duration) => ({ scene: { id }, start, duration })
 const clip = () => ({ asset_id: 'voice', scene_id: 'a', start: 1, duration: 4, speed: 1.5, in_point: 2, lane: 1, volume: 0.7, scene_timing: { start: 0, duration: 8 } })
 
-test('speed change scales narration and preserves its entire source range', () => {
+test('scene speed changes preserve narration timing within the scene and source range', () => {
   const original = clip()
   const [result] = sync([original], [scene('a', 0, 4)], [])
-  assert.equal(result.start, 0.5)
-  assert.equal(result.duration, 2)
-  assert.equal(result.speed, 3)
+  assert.equal(result.start, 1)
+  assert.equal(result.duration, 4)
+  assert.equal(result.speed, 1.5)
   assert.equal(result.duration * result.speed, original.duration * original.speed)
   assert.equal(result.in_point, 2)
   assert.equal(result.volume, 0.7)
@@ -24,8 +24,8 @@ test('preceding scenes shift narration; manual horizontal offset survives subseq
   assert.equal(shifted.start, 11)
   const moved = { ...shifted, start: 12 }
   const [result] = sync([moved], [scene('a', 5, 4)], [])
-  assert.equal(result.start, 6)
-  assert.equal(result.duration, 2)
+  assert.equal(result.start, 7)
+  assert.equal(result.duration, 4)
   assert.equal(sync([result], [scene('a', 5, 4)], [])[0], result)
 })
 
@@ -36,8 +36,8 @@ test('legacy generated narration acquires a persistent scene link', () => {
   assert.equal(linked.scene_id, 'b')
   const [result] = sync([linked], [scene('a', 0, 4), scene('b', 4, 3)], assets)
   assert.equal(result.start, 4)
-  assert.equal(result.duration, 2)
-  assert.equal(result.speed, 2)
+  assert.equal(result.duration, 4)
+  assert.equal(result.speed, undefined)
 })
 
 test('independent audio and extracted narration are not retimed automatically', () => {

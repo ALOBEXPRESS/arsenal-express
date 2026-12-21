@@ -13,12 +13,9 @@ export function syncSceneNarration(track: NarrationSegment[], timeline: TimedSce
     if (!previous) return { ...segment, scene_id: scene.scene.id, scene_timing: timing }
     if (previous.start === timing.start && previous.duration === timing.duration) return segment
     if (!(previous.duration > 0 && timing.duration > 0)) return segment
-    const ratio = timing.duration / previous.duration
     return {
       ...segment,
-      start: Math.max(0, timing.start + (segment.start - previous.start) * ratio),
-      duration: segment.duration * ratio,
-      speed: (segment.speed || 1) / ratio,
+      start: Math.max(0, segment.start + timing.start - previous.start),
       scene_timing: timing,
     }
   })
