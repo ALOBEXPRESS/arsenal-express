@@ -208,6 +208,18 @@ export function storageSafeName(name: string): string {
 let lastDims: { width: number; height: number } | null = null
 
 async function getMediaDuration(file: File): Promise<number | undefined> {
+  try {
+    const { Input, BlobSource, ALL_FORMATS } = await import('mediabunny')
+    const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS })
+    try {
+      const duration = await input.computeDuration()
+      const track = await input.getPrimaryVideoTrack()
+      if (Number.isFinite(duration) && duration > 0) {
+        lastDims = track ? { width: track.displayWidth, height: track.displayHeight } : null
+        return Math.round(duration * 100) / 100
+      }
+    } finally { input.dispose() }
+  } catch { /* Fall back to browser metadata for unsupported containers. */ }
   return new Promise((resolve) => {
     const video = document.createElement(file.type.startsWith('video') ? 'video' : 'audio')
     video.preload = 'metadata'

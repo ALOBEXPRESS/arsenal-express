@@ -5,6 +5,7 @@ export async function generateVideoThumbnail(file: Blob): Promise<string | undef
 
 function capture(file: Blob, firstFrame: boolean): Promise<string | undefined> {
   return new Promise(resolve => {
+    if (document.hidden) return resolve(undefined)
     const video = document.createElement('video')
     const url = URL.createObjectURL(file)
     video.preload = 'auto'
@@ -18,6 +19,7 @@ function capture(file: Blob, firstFrame: boolean): Promise<string | undefined> {
       if (finished) return
       finished = true
       clearTimeout(timer)
+      document.removeEventListener('visibilitychange', onVisibility)
       video.onloadedmetadata = video.onloadeddata = video.onseeked = video.onerror = null
       video.pause()
       video.removeAttribute('src')
@@ -25,6 +27,8 @@ function capture(file: Blob, firstFrame: boolean): Promise<string | undefined> {
       URL.revokeObjectURL(url)
       resolve(thumbnail)
     }
+    const onVisibility = () => { if (document.hidden) finish() }
+    document.addEventListener('visibilitychange', onVisibility)
     const draw = () => {
       if (finished || !positioned || video.seeking || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return
       try {
