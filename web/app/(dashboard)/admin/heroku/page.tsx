@@ -27,6 +27,40 @@ async function invoices(token: string) {
   return (data as Invoice[]).sort((a, b) => b.number - a.number).slice(0, 6)
 }
 
+async function creditBalance(token: string) {
+  let range: string | null = null
+  let cents = 0
+  const now = Date.now()
+
+  for (let page = 0; page < 10; page++) {
+    const headers = new Headers({
+      Accept: 'application/vnd.heroku+json; version=3',
+      Authorization: 'Bearer ' + token,
+    })
+    if (range) headers.set('Range', range)
+    const response = await fetch('https://api.heroku.com/account/credits', {
+      headers,
+      cache: 'no-store',
+      redirect: 'error',
+      signal: AbortSignal.timeout(4000),
+    })
+    if (!response.ok) throw new Error('Credit request failed')
+    const data: unknown = await response.json()
+    if (!Array.isArray(data)) throw new Error('Invalid credit response')
+    for (const credit of data) {
+      const balance = credit?.balance
+      const expiry = credit?.expires_at == null ? Infinity : Date.parse(credit.expires_at)
+      if (!Number.isSafeInteger(balance) || balance < 0 || Number.isNaN(expiry)) {
+        throw new Error('Invalid credit record')
+      }
+      if (expiry > now) cents += balance
+    }
+    range = response.headers.get('Next-Range')
+    if (!range) return cents / 100
+  }
+  throw new Error('Incomplete credit response')
+}
+
 export default async function HerokuUsagePage() {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
@@ -35,22 +69,26 @@ export default async function HerokuUsagePage() {
   if (error || data?.isAdmin !== true) notFound()
 
   const used = amount(process.env.HEROKU_USAGE_USD)
-  const credits = amount(process.env.HEROKU_CREDITS_USD)
+  const manualCredits = amount(process.env.HEROKU_CREDITS_USD)
   const budget = amount(process.env.HEROKU_MONTHLY_BUDGET_USD)
   const asOf = process.env.HEROKU_USAGE_AS_OF
   const remaining = budget === null || used === null ? null : Math.max(0, budget - used)
   const percent = used === null || budget === null || budget <= 0 ? null : Math.round(100 * used / budget)
   const token = process.env.HEROKU_BILLING_TOKEN
-  const history = token ? await invoices(token).catch(() => null) : null
+  const [history, apiCredits] = token ? await Promise.all([
+    invoices(token).catch(() => null),
+    creditBalance(token).catch(() => null),
+  ]) : [null, null]
+  const credits = apiCredits ?? manualCredits
 
   return (
     <main className="mx-auto max-w-4xl space-y-6 p-6">
       <h1 className="text-2xl font-bold">Uso do Heroku</h1>
-      <p className="text-sm text-muted-foreground">Valores da conta Heroku. Os dados abaixo refletem a última consulta manual no Billing{asOf ? ' em ' + asOf : ''}.</p>
+      <p className="text-sm text-muted-foreground">O consumo e os valores informados refletem a última consulta manual no Billing{asOf ? ' em ' + asOf : ''}.</p>
       <dl className="grid gap-3 sm:grid-cols-3">
         {[
           ['Consumo informado', used],
-          ['Saldo de créditos informado', credits],
+          [apiCredits === null ? 'Saldo de créditos informado' : 'Créditos ativos via API', credits],
           ['Restante do orçamento mensal', remaining],
         ].map(([label, value]) => (
           <div key={String(label)} className="rounded-lg border bg-card p-4">
