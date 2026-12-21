@@ -61,6 +61,34 @@ async function creditBalance(token: string) {
   throw new Error('Incomplete credit response')
 }
 
+async function dynoEstimate(token: string) {
+  const app = encodeURIComponent(process.env.HEROKU_APP_NAME || 'arsenal-express')
+  const response = await fetch('https://api.heroku.com/apps/' + app + '/formation', {
+    headers: { Accept: 'application/vnd.heroku+json; version=3', Authorization: 'Bearer ' + token },
+    cache: 'no-store',
+    redirect: 'error',
+    signal: AbortSignal.timeout(4000),
+  })
+  if (!response.ok || response.status === 206) return null
+  const data: unknown = await response.json()
+  if (!Array.isArray(data) || !data.length) return null
+
+  const monthlyRates = new Map([['basic', 7], ['standard-1x', 25], ['standard-2x', 50]])
+  let monthly = 0
+  for (const process of data) {
+    const quantity = process?.quantity
+    if (!Number.isSafeInteger(quantity) || quantity < 0) return null
+    if (quantity === 0) continue
+    const rate = typeof process.size === 'string' ? monthlyRates.get(process.size.toLowerCase()) : undefined
+    if (rate === undefined) return null
+    monthly += rate * quantity
+  }
+  const now = new Date()
+  const start = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)
+  const end = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)
+  return { monthly, elapsed: monthly * (now.getTime() - start) / (end - start) }
+}
+
 export default async function HerokuUsagePage() {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
@@ -75,16 +103,22 @@ export default async function HerokuUsagePage() {
   const remaining = budget === null || used === null ? null : Math.max(0, budget - used)
   const percent = used === null || budget === null || budget <= 0 ? null : Math.round(100 * used / budget)
   const token = process.env.HEROKU_BILLING_TOKEN
-  const [history, apiCredits] = token ? await Promise.all([
+  const [history, apiCredits, estimate] = token ? await Promise.all([
     invoices(token).catch(() => null),
     creditBalance(token).catch(() => null),
-  ]) : [null, null]
+    dynoEstimate(token).catch(() => null),
+  ]) : [null, null, null]
   const credits = apiCredits ?? manualCredits
 
   return (
     <main className="mx-auto max-w-4xl space-y-6 p-6">
       <h1 className="text-2xl font-bold">Uso do Heroku</h1>
       <p className="text-sm text-muted-foreground">O consumo e os valores informados refletem a última consulta manual no Billing{asOf ? ' em ' + asOf : ''}.</p>
+      {token && apiCredits === null && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Saldo da API indisponível. Exibindo o último valor informado, quando disponível.
+        </p>
+      )}
       <dl className="grid gap-3 sm:grid-cols-3">
         {[
           ['Consumo informado', used],
@@ -105,6 +139,18 @@ export default async function HerokuUsagePage() {
           </p>
         </div>
       )}
+      <section className="space-y-2 rounded-lg border bg-card p-4">
+        <h2 className="text-lg font-semibold">Estimativa de dynos deste app</h2>
+        {estimate ? (
+          <>
+            <p>Estimativa acumulada {money(estimate.elapsed)}. Projeção mensal {money(estimate.monthly)}.</p>
+            <p className="text-sm text-muted-foreground">
+              Considera os dynos configurados agora como se estivessem ativos desde o início do mês.
+              Exclui adicionais, execuções avulsas e outros apps. Confira o Billing para o valor oficial.
+            </p>
+          </>
+        ) : <p className="text-sm text-muted-foreground">Estimativa indisponível para esta autorização ou tipo de dyno.</p>}
+      </section>
       <a className="underline" href="https://dashboard.heroku.com/account/billing">Abrir Billing no Heroku</a>
       <section className="space-y-3">
         <h2 className="text-lg font-semibold">Histórico de faturas</h2>
