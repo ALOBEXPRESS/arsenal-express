@@ -13,6 +13,9 @@
  */
 @layer base {
   :root {
+    --font-display: "Bricolage Grotesque Variable";
+    --font-sans: "Geist Variable";
+    --font-mono: "JetBrains Mono Variable";
     --brand-pink: 348 86% 62%; /* #fe2c55 suavizado (−sat) pra UI; contraste 5.2:1 */
     --brand-cyan: 178 90% 55%;
     --brand-ink: 243 22% 17%;
