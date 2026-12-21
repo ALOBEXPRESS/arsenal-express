@@ -220,7 +220,7 @@ function ClipBlock({ loadingMedia, item, snapTo = [], pps, active, selected, dra
   const compact = width < 90
   const narrow = width < 36
   const imageScene = !!item.scene.image_asset_id && !item.scene.video_asset_id
-  const [draft, setDraft] = useState<{ duration: number; trim: number } | null>(null)
+  const [draft, setDraft] = useState<{ duration: number; trim: number; offset: number } | null>(null)
   const d = draft?.duration ?? item.duration
 
   const beginTrim = (e: React.PointerEvent, edge: 'start' | 'end') => {
@@ -230,7 +230,7 @@ function ClipBlock({ loadingMedia, item, snapTo = [], pps, active, selected, dra
     const x0 = e.clientX
     const el = e.currentTarget as HTMLElement
     el.setPointerCapture(e.pointerId)
-    let latest = { duration: item.duration, trim: item.trim }
+    let latest = { duration: item.duration, trim: item.trim, offset: 0 }
     const snap = (time: number, min: number, max: number) => {
       let best = Math.max(min, Math.min(max, time)), distance = SNAP_PX / pps
       for (const point of snapTo) if (point >= min && point <= max && Math.abs(point - time) < distance) { best = point; distance = Math.abs(point - time) }
@@ -242,14 +242,14 @@ function ClipBlock({ loadingMedia, item, snapTo = [], pps, active, selected, dra
       if (edge === 'end') {
         const rate = item.rate || 1
         const sourceDuration = media?.duration
-        const max = sourceDuration && item.videoAsset ? Math.max(0.2, (sourceDuration - item.trim) / rate + (hold?.duration ?? 0)) : Infinity
+        const max = !imageScene && sourceDuration && item.videoAsset ? Math.max(0.2, (sourceDuration - item.trim) / rate + (hold?.duration ?? 0)) : Infinity
         const end = snap(item.start + item.duration + dt, item.start + 0.2, item.start + max)
-        latest = { duration: end - item.start, trim: item.trim }
+        latest = { duration: end - item.start, trim: item.trim, offset: 0 }
       } else {
         const rate = item.rate || 1
         const start = snap(item.start + dt, imageScene ? item.start - 3600 : item.start - item.trim / rate, item.start + item.duration - 0.2)
         const delta = start - item.start
-        latest = { trim: imageScene ? item.trim : Math.max(0, item.trim + motionTime(item, delta) * rate), duration: item.duration - delta }
+        latest = { trim: imageScene ? item.trim : Math.max(0, item.trim + motionTime(item, delta) * rate), duration: item.duration - delta, offset: delta }
       }
       setDraft(latest)
     }
@@ -312,7 +312,7 @@ function ClipBlock({ loadingMedia, item, snapTo = [], pps, active, selected, dra
         top: 4,
         // During a left-edge drag, move the left edge with the pointer while
         // leaving the right edge in place. The timeline closes the gap on commit.
-        left: (item.start + (draft ? (imageScene ? item.duration - draft.duration : (draft.trim - item.trim) / (item.rate || 1)) : 0)) * pps + 2,
+        left: (item.start + (draft?.offset ?? 0)) * pps + 2,
         width: Math.max(2, d * pps - 4),
         minWidth: 2
       }}
@@ -444,7 +444,7 @@ function ClipBlock({ loadingMedia, item, snapTo = [], pps, active, selected, dra
       {/* Trim handles with visual indicators */}
       <span
         style={{ width: Math.max(1, Math.min(12, (d * pps - 2) / 3)) }}
-        className="absolute inset-y-0 left-0 cursor-ew-resize bg-gradient-to-r from-brand-cyan/0 via-brand-cyan/20 to-transparent opacity-0 transition-opacity hover:opacity-100 active:opacity-100 group-hover:opacity-60"
+        className="absolute inset-y-0 left-0 z-20 touch-none cursor-ew-resize bg-gradient-to-r from-brand-cyan/0 via-brand-cyan/20 to-transparent opacity-0 transition-opacity hover:opacity-100 active:opacity-100 group-hover:opacity-60"
         aria-label="Arraste para cortar início"
         onPointerDown={(e) => beginTrim(e, 'start')}
       >
@@ -452,7 +452,7 @@ function ClipBlock({ loadingMedia, item, snapTo = [], pps, active, selected, dra
       </span>
       <span
         style={{ width: Math.max(1, Math.min(12, (d * pps - 2) / 3)) }}
-        className="absolute inset-y-0 right-0 cursor-ew-resize bg-gradient-to-l from-brand-cyan/0 via-brand-cyan/20 to-transparent opacity-0 transition-opacity hover:opacity-100 active:opacity-100 group-hover:opacity-60"
+        className="absolute inset-y-0 right-0 z-20 touch-none cursor-ew-resize bg-gradient-to-l from-brand-cyan/0 via-brand-cyan/20 to-transparent opacity-0 transition-opacity hover:opacity-100 active:opacity-100 group-hover:opacity-60"
         aria-label="Arraste para cortar fim"
         onPointerDown={(e) => beginTrim(e, 'end')}
       >

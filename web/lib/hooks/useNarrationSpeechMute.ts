@@ -38,7 +38,7 @@ export function useNarrationSpeechMute(projectId:string, subId:string, timeline:
           if (cancelled) return
           const scene = current()
           if (!scene || scene.metadata?.audio_extracted) continue
-          patch(scene.id,{metadata:{...scene.metadata, volume:1,
+          patch(scene.id,{metadata:{...scene.metadata,
             voice_mute_intervals:speechMuteRanges(transcript.words,item.trim,item.rate,item.duration,detected),
             speech_mute_analysis:marker,
           }})
