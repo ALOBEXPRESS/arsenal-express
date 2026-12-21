@@ -1,0 +1,9 @@
+{
+  "name": "arsenal-express-heroku",
+  "private": true,
+  "engines": { "node": "22.x" },
+  "scripts": {
+    "heroku-postbuild": "corepack enable && corepack prepare pnpm@10 --activate && pnpm --dir web install --frozen-lockfile && pnpm --dir web build",
+    "start": "cd web && node node_modules/next/dist/bin/next start -p $PORT"
+  }
+}
