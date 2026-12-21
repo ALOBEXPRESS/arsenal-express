@@ -96,12 +96,8 @@ export default async function HerokuUsagePage() {
   const { data, error } = await supabase.rpc('system_access_status')
   if (error || data?.isAdmin !== true) notFound()
 
-  const used = amount(process.env.HEROKU_USAGE_USD)
   const manualCredits = amount(process.env.HEROKU_CREDITS_USD)
   const budget = amount(process.env.HEROKU_MONTHLY_BUDGET_USD)
-  const asOf = process.env.HEROKU_USAGE_AS_OF
-  const remaining = budget === null || used === null ? null : Math.max(0, budget - used)
-  const percent = used === null || budget === null || budget <= 0 ? null : Math.round(100 * used / budget)
   const token = process.env.HEROKU_BILLING_TOKEN
   const [history, apiCredits, estimate] = token ? await Promise.all([
     invoices(token).catch(() => null),
@@ -109,11 +105,14 @@ export default async function HerokuUsagePage() {
     dynoEstimate(token).catch(() => null),
   ]) : [null, null, null]
   const credits = apiCredits ?? manualCredits
+  const used = estimate?.elapsed ?? null
+  const remaining = budget === null || used === null ? null : Math.max(0, budget - used)
+  const percent = used === null || budget === null || budget <= 0 ? null : Math.round(100 * used / budget)
 
   return (
     <main className="mx-auto max-w-4xl space-y-6 p-6">
       <h1 className="text-2xl font-bold">Uso do Heroku</h1>
-      <p className="text-sm text-muted-foreground">O consumo e os valores informados refletem a última consulta manual no Billing{asOf ? ' em ' + asOf : ''}.</p>
+      <p className="text-sm text-muted-foreground">O saldo do orçamento desconta a estimativa acumulada dos dynos deste app e atualiza ao abrir a página.</p>
       {token && apiCredits === null && (
         <p role="status" className="text-sm text-muted-foreground">
           Saldo da API indisponível. Exibindo o último valor informado, quando disponível.
@@ -121,9 +120,9 @@ export default async function HerokuUsagePage() {
       )}
       <dl className="grid gap-3 sm:grid-cols-3">
         {[
-          ['Consumo informado', used],
+          ['Consumo estimado dos dynos', used],
           [apiCredits === null ? 'Saldo de créditos informado' : 'Créditos ativos via API', credits],
-          ['Restante do orçamento mensal', remaining],
+          ['Restante estimado do orçamento mensal', remaining],
         ].map(([label, value]) => (
           <div key={String(label)} className="rounded-lg border bg-card p-4">
             <dt className="text-sm text-muted-foreground">{label}</dt>
@@ -135,7 +134,7 @@ export default async function HerokuUsagePage() {
         <div className="space-y-2">
           <progress className="w-full" aria-label="Uso do orçamento mensal" value={Math.min(100, percent)} max={100} />
           <p className={percent >= 80 ? 'font-semibold text-amber-400' : 'text-muted-foreground'}>
-            {percent}% do orçamento de {money(budget)} usado. O orçamento do painel não interrompe cobranças.
+            {percent}% do orçamento de {money(budget)} usado na estimativa. O orçamento do painel não interrompe cobranças.
           </p>
         </div>
       )}
