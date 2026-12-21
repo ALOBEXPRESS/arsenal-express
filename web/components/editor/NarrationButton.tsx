@@ -212,7 +212,23 @@ export function NarrationButton({ onGenerated, projectId, sequenceId, tracks, ti
     job.current=controller
     setProgress('Gerando música…')
     try {
-      const response=await fetch('/api/elevenlabs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'music',prompt:provider === 'daydream' ? fitDaydreamPrompt(prompt) : prompt,seconds,account:musicAccount}),signal:controller.signal})
+      let response=await fetch('/api/elevenlabs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'music',prompt:provider === 'daydream' ? fitDaydreamPrompt(prompt) : prompt,seconds,account:musicAccount}),signal:controller.signal})
+      if (provider === 'musicapi' && response.status === 202) {
+        const { taskId, account } = await response.json()
+        if (typeof taskId !== 'string' || typeof account !== 'string') throw Error('MusicAPI retornou um pedido inválido.')
+        const deadline = Date.now() + 180000
+        do {
+          await new Promise(resolve => setTimeout(resolve, 3000))
+          if (controller.signal.aborted) return
+          response = await fetch('/api/elevenlabs', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'music-status', taskId, account }),
+            signal: controller.signal,
+          })
+        } while (response.status === 202 && Date.now() < deadline)
+        if (response.status === 202) throw Error('A música ainda está sendo gerada. Confira o histórico do MusicAPI antes de repetir.')
+      }
       if (!response.ok) {
         const details = await response.json().catch(() => null)
         throw Error(details?.error || `O servidor interrompeu o pedido de música (HTTP ${response.status}). Confira o histórico do provedor antes de repetir.`)
