@@ -22,7 +22,7 @@ export function useAssets(projectId: string) {
         .or(`project_id.eq.${projectId},library_user_id.not.is.null`)
         .order('created_at', { ascending: false }),
         supabase.from('projects').select('config').eq('id', projectId).single(),
-        supabase.from('scenes').select('*').eq('project_id', projectId),
+        supabase.from('scenes').select('video_asset_id,image_asset_id,audio_asset_id').eq('project_id', projectId),
       ])
 
       if (error) throw error
@@ -44,7 +44,7 @@ export function useAssets(projectId: string) {
 
       // Bucket 'media' is private: generate signed URLs in one batch call
       const urlByPath = new Map<string, string>()
-      if (rows.length > 0) {
+      if (rows.some(asset => asset.metadata?.storage_provider !== 'r2')) {
         const { data: signed, error: signError } = await supabase.storage
           .from('media')
           .createSignedUrls(rows.filter(a => a.metadata?.storage_provider !== 'r2').map((a) => a.storage_path), SIGNED_URL_TTL)
@@ -154,7 +154,8 @@ export function useUploadAsset() {
       if (!complete.ok) throw new Error(asset.error || 'Falha ao registrar mídia')
       return asset as Asset
     },
-    onSuccess: (data) => {
+    onSuccess: (data, input) => {
+      if (input.deferRefresh) return
       markArrival('asset', data.id)
       queryClient.invalidateQueries({ queryKey: ['assets'] })
     },

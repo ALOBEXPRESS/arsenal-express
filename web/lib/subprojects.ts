@@ -94,7 +94,7 @@ export function totalNarration(settings?: Partial<ProjectSettings> | null) {
 }
 
 /** Include referenced media after duplicating or promoting a sequence as well. */
-export function sequenceAssetIds(sub: Subproject, scenes: Scene[]): Set<string> {
+export function sequenceAssetIds(sub: Subproject, scenes: Pick<Scene, 'video_asset_id' | 'image_asset_id' | 'audio_asset_id'>[]): Set<string> {
   const ids = new Set<string>()
   for (const scene of scenes) {
     for (const id of [scene.video_asset_id, scene.image_asset_id, scene.audio_asset_id]) if (id) ids.add(id)

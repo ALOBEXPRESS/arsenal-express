@@ -272,6 +272,7 @@ export interface CreateSceneInput {
 }
 
 export interface UploadAssetInput {
+  deferRefresh?: boolean
   narration?: boolean
   sequenceId?: string
   signal?: AbortSignal

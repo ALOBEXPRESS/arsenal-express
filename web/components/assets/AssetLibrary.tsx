@@ -46,7 +46,7 @@ export function AssetLibrary({ onPreviewMedia, dynamicImport, showUpload, setSho
   const dropController=useRef<AbortController|null>(null)
   useEffect(()=>()=>dropController.current?.abort(),[projectId,sequenceId])
   const cache = useQueryClient()
-  const insertScene = useInsertScene()
+  const insertScene = useInsertScene(true)
   const deleteEmptyScenes = useDeleteEmptyScenes()
   const { data: scenes = [] } = useScenes(projectId)
   const emptyScenes = (sequenceId ? scenesOf(scenes, sequenceId) : scenes)
@@ -286,9 +286,13 @@ export function AssetLibrary({ onPreviewMedia, dynamicImport, showUpload, setSho
                 projectId={projectId}
                 type={showUpload}
                 onArchive={onArchive}
+                onBatchEnd={() => {
+                  void cache.invalidateQueries({ queryKey: ['assets', projectId] })
+                  void cache.invalidateQueries({ queryKey: ['scenes', projectId] })
+                }}
                 onVideoSequence={onVideoSequence}
                 onUpload={async (file, mediaType, signal, archiveSequence) => {
-                  const asset = await uploadAsset.mutateAsync({ project_id: projectId, type: mediaType, file, signal, sequenceId: archiveSequence || sequenceId })
+                  const asset = await uploadAsset.mutateAsync({ project_id: projectId, type: mediaType, file, signal, deferRefresh: !!archiveSequence, sequenceId: archiveSequence || sequenceId })
                   if (archiveSequence && mediaType === 'video') {
                     const scenes = scenesOf(cache.getQueryData<Scene[]>(['scenes', projectId]) || [], archiveSequence)
                     await insertScene.mutateAsync({ projectId, scenes, index: scenes.length, input: {
@@ -296,7 +300,7 @@ export function AssetLibrary({ onPreviewMedia, dynamicImport, showUpload, setSho
                       audio_duration: asset.duration_seconds || asset.duration || 6.6,
                       metadata: { sub: archiveSequence },
                     } })
-                    await cache.invalidateQueries({ queryKey: ['scenes', projectId] })
+
                   }
                   if (showUpload === 'audio' && isNarrationFilename(file.name)) {
                     const duration = asset.duration ?? (asset as Asset & { duration_seconds?: number }).duration_seconds

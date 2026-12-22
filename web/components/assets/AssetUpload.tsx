@@ -12,6 +12,7 @@ interface AssetUploadProps {
   onArchive?: (name: string, index: number) => Promise<string>
   onVideoSequence?: (name: string) => Promise<string>
   /** Called once after the whole batch finishes */
+  onBatchEnd: () => void
   onComplete?: () => void
 }
 
@@ -29,7 +30,7 @@ const MAX_SIZES: Record<AssetType, number> = {
   asset: 50 * 1024 * 1024, // 50MB
 }
 
-export function AssetUpload({ projectId, type, onUpload, onArchive, onVideoSequence, onComplete }: AssetUploadProps) {
+export function AssetUpload({ projectId, type, onUpload, onArchive, onVideoSequence, onComplete, onBatchEnd }: AssetUploadProps) {
   const controller = useRef<AbortController | null>(null)
   useEffect(() => () => controller.current?.abort(), [])
   const [uploading, setUploading] = useState(false)
@@ -85,27 +86,34 @@ export function AssetUpload({ projectId, type, onUpload, onArchive, onVideoSeque
       const targets = new Map<number, string>()
       const failedArchives = new Set<number>()
       // Upload files sequentially to avoid overwhelming the server; one failure doesn't stop the batch
-      for (let i = 0; i < validFiles.length; i++) {
-        if (batch.signal.aborted) return
-        const { file, archive, mediaType } = validFiles[i]
-        setUploadCount({ current: i + 1, total: validFiles.length })
-        try {
-          if (archive !== undefined && onArchive && !targets.has(archive) && !failedArchives.has(archive)) {
-            try { targets.set(archive, await onArchive(archives[archive], archive)) }
-            catch (error) { failedArchives.add(archive); throw error }
+      let deferred = false
+      try {
+        for (let i = 0; i < validFiles.length; i++) {
+          if (batch.signal.aborted) return
+          const { file, archive, mediaType } = validFiles[i]
+          setUploadCount({ current: i + 1, total: validFiles.length })
+          try {
+            if (archive !== undefined && onArchive && !targets.has(archive) && !failedArchives.has(archive)) {
+              try { targets.set(archive, await onArchive(archives[archive], archive)) }
+              catch (error) { failedArchives.add(archive); throw error }
+            }
+            if (archive !== undefined && failedArchives.has(archive)) throw new Error('Não foi possível preparar a sequência deste arquivo.')
+            if (batch.signal.aborted) return
+            const target = archive === undefined && separateVideos && onVideoSequence ? await onVideoSequence(file.name) : archive === undefined ? undefined : targets.get(archive)
+            if (target) deferred = true
+            await onUpload(file, mediaType, batch.signal, target)
+          } catch (error) {
+            if (batch.signal.aborted) return
+            console.error(`Upload failed for ${file.name}:`, error)
+            console.error('Error type:', typeof error)
+            console.error('Error keys:', error ? Object.keys(error) : 'null')
+            console.error('Error string:', String(error))
+            const reason = error instanceof Error ? error.message : (error as { message?: string })?.message
+            failed.push(`${file.name} — ${reason || 'Falha no envio ou na criação da cena'}`)
           }
-          if (archive !== undefined && failedArchives.has(archive)) throw new Error('Não foi possível preparar a sequência deste arquivo.')
-          if (batch.signal.aborted) return
-          const target = archive === undefined && separateVideos && onVideoSequence ? await onVideoSequence(file.name) : archive === undefined ? undefined : targets.get(archive)
-          await onUpload(file, mediaType, batch.signal, target)
-        } catch (error) {
-          if (batch.signal.aborted) return
-          console.error(`Upload failed for ${file.name}:`, error)
-          console.error('Error type:', typeof error)
-          console.error('Error keys:', error ? Object.keys(error) : 'null')
-          console.error('Error string:', String(error))
-          failed.push(file.name)
         }
+      } finally {
+        if (deferred) onBatchEnd()
       }
       if (batch.signal.aborted) return
       controller.current = null
@@ -122,7 +130,7 @@ export function AssetUpload({ projectId, type, onUpload, onArchive, onVideoSeque
         onComplete?.()
       }
     },
-    [type, onUpload, onArchive, onVideoSequence, onComplete, separateVideos]
+    [type, onUpload, onArchive, onVideoSequence, onComplete, onBatchEnd, separateVideos]
   )
 
   const handleDrop = useCallback(

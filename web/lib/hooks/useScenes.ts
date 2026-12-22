@@ -168,7 +168,7 @@ export function useReorderScenes() {
 }
 
 /** Inserts a scene at local `index` of a subproject (e.g. media dropped between two clips) */
-export function useInsertScene() {
+export function useInsertScene(appendBatch = false) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async ({
@@ -192,7 +192,7 @@ export function useInsertScene() {
         .single()
       if (error) throw error
       const created = data as Scene
-      const at = globalInsertIndex(all, scenes, index)
+      const at = appendBatch ? all.length : globalInsertIndex(all, scenes, index)
       if (at < all.length) {
         const ordered = [...all]
         ordered.splice(at, 0, created)
@@ -206,7 +206,12 @@ export function useInsertScene() {
       }
       return created
     },
-    onSettled: (_, __, { projectId }) => {
+    onSettled: (created, error, { projectId }) => {
+      if (appendBatch && created && !error) {
+        queryClient.setQueryData<Scene[]>(['scenes', projectId], old =>
+          old?.some(scene => scene.id === created.id) ? old : [...(old || []), created])
+        return
+      }
       queryClient.invalidateQueries({ queryKey: ['scenes', projectId] })
     },
   })
