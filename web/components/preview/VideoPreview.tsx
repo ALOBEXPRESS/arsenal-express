@@ -656,7 +656,7 @@ export function VideoPreview({
     )
   }
 
-  const look = adjustStyle(adjustmentsAt(adjustments, time))
+  const look = adjustStyle(adjustmentsAt(adjustments, time), stage.h)
   // narration (or other lanes) continue after the last scene → empty frame, not a frozen clip
   const beyond = timeline.length > 0 && time >= sceneEnd - 1e-3 && total > sceneEnd + 0.05
   const narrationSeg = narrationAt(primaryNarration, time)
@@ -985,6 +985,7 @@ export function VideoPreview({
               aria-hidden
             />
           )}
+          {look.gradient && <div aria-hidden className="pointer-events-none absolute inset-0" style={{ zIndex: 62, background: look.gradient }} />}
           {look.vignette > 0 && (
             <div
               className="pointer-events-none absolute inset-0"

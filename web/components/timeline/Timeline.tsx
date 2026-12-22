@@ -1235,12 +1235,12 @@ export function Timeline({
 
   const addAdjust = () => {
     const at = 0
-    const end = timeline[0]?.duration && timeline[0].duration > 1 ? timeline[0].duration : 5
+    const end = sceneEnd || total || 5
     const look = LOOKS[0]
     const clip: AdjustClip = {
       id: newClipId(),
       start: Math.round(at * 1000) / 1000,
-      duration: Math.round(Math.max(1, end - at) * 1000) / 1000,
+      duration: Math.round(Math.max(0.2, end - at) * 1000) / 1000,
       look: look.id,
       ...look.values,
       filter_intensity: 1,
@@ -1258,7 +1258,7 @@ export function Timeline({
       kind: 'text',
       asset_id: '',
       start: Math.round(at * 1000) / 1000,
-      duration: Math.round(Math.max(1, end - at) * 1000) / 1000,
+      duration: Math.round(Math.max(0.2, end - at) * 1000) / 1000,
       opacity: 1,
       x: 0,
       y: -1.2, // bottom (CapCut units)

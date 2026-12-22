@@ -4,6 +4,8 @@
 //   brightness, contrast, saturation, temperature: -1..1 (0 = original)
 //   fade, vignette: 0..1
 // The browser preview approximates them with CSS filters + tint/vignette overlays.
+import { sceneFilterCss } from '@/lib/sceneFilters'
+import { sceneEffectsBackground } from '@/lib/sceneEffects'
 import type { AdjustClip } from '@/types/project'
 
 export type AdjustKey = 'brightness' | 'contrast' | 'saturation' | 'temperature' | 'fade' | 'vignette'
@@ -88,11 +90,13 @@ export function matchesLook(a: AdjustClip) {
 export const adjustmentsAt = (list: AdjustClip[], t: number) => list.filter((a) => t >= a.start && t < a.start + a.duration)
 
 /** CSS approximation of one or more stacked adjustments */
-export function adjustStyle(list: AdjustClip[]) {
+export function adjustStyle(list: AdjustClip[], height = 1080) {
   const filters: string[] = []
   let warm = 0
   let vignette = 0
   for (const a of list) {
+    const filter = sceneFilterCss(a, height)
+    if (filter !== 'none') filters.push(filter)
     const v = adjustValues(a)
     const fadeContrast = 1 - 0.35 * v.fade
     const fadeLift = 1 + 0.1 * v.fade
@@ -108,6 +112,7 @@ export function adjustStyle(list: AdjustClip[]) {
     /** tint layer (mix-blend overlay) */
     tint: warm ? { color: warm > 0 ? '255,138,40' : '40,140,255', opacity: Math.abs(warm) * 0.32 } : null,
     vignette,
+    gradient: list.map(a => sceneEffectsBackground({ gradient: a.gradient })).filter(Boolean).reverse().join(',') || undefined,
   }
 }
 

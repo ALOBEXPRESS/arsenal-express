@@ -53,6 +53,7 @@ export function RenderSheet({ open, onOpenChange, projectTitle, timelines, activ
 
   const renderInput = useMemo<RenderInput>(() => ({
     transitionDuration,
+    adjustments: chosen?.adjustments,
     timeline: chosen?.timeline || [],
     narration: (chosen?.narration || []).map(n=>({...n,asset_id:n.asset.id})),
     audioClips: (chosen?.audioClips || []).map(({clip,asset})=>({...clip,asset})),

@@ -958,6 +958,19 @@ function InspectorSingle({ projectId, scenes, assets, narrationTrack, tracks, on
             )}
           </Group>
 
+          <Group title="Filtros de cena">
+            <div className="grid grid-cols-2 gap-2">{SCENE_FILTERS.map(filter=><button type="button" key={filter.id} title={filter.description} aria-pressed={(a.scene_filter?.id||'none')===filter.id} onClick={()=>set({scene_filter:{id:filter.id,intensity:a.scene_filter?.intensity??1}})} className={`rounded-md border px-2 py-2 text-xs transition-colors ${(a.scene_filter?.id||'none')===filter.id?'border-primary bg-primary/10 text-primary':'border-border bg-surface-0 text-muted-foreground hover:text-foreground'}`}>{filter.name}</button>)}</div>
+            {a.scene_filter?.id&&a.scene_filter.id!=='none'&&<PropSlider label="Intensidade do filtro" value={a.scene_filter.intensity??1} min={0} max={1} step={.01} format={pct} onChange={v=>set({scene_filter:{id:a.scene_filter?.id ?? 'none',intensity:v}})}/>}
+          </Group>
+          <Group title="Degradê">
+            <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={!!a.gradient?.enabled} onChange={e=>set({gradient:{...a.gradient,enabled:e.target.checked}})}/>Ativar degradê</label>
+            {a.gradient?.enabled&&<div className="space-y-3">
+              <label className="block text-xs">Cor<input type="color" value={a.gradient?.color||'#000000'} onChange={e=>set({gradient:{...a.gradient,color:e.target.value}})} className="mt-1 h-8 w-full rounded border border-border"/></label>
+              <label className="block text-xs">Direção<select className="mt-1 w-full rounded border border-border bg-surface-0 p-1.5" value={a.gradient?.direction||'bottom'} onChange={e=>set({gradient:{...a.gradient,direction:e.target.value}})}><option value="bottom">Para baixo</option><option value="top">Para cima</option><option value="left">Para a esquerda</option><option value="right">Para a direita</option></select></label>
+              <PropSlider label="Intensidade" value={a.gradient?.intensity??.6} min={0} max={1} step={.01} format={pct} onChange={v=>set({gradient:{...a.gradient,intensity:v}})}/>
+            </div>}
+          </Group>
+
           <Group title="Ajustes">
             {ADJUST_FIELDS.map((f) => (
               <PropSlider
@@ -985,6 +998,12 @@ function InspectorSingle({ projectId, scenes, assets, narrationTrack, tracks, on
               <NumberField label="Início" value={a.start} onChange={(v) => set({ start: v })} />
               <NumberField label="Duração" value={a.duration} min={0.2} onChange={(v) => set({ duration: v })} />
             </div>
+            {timeline.length > 0 && (
+              <Button variant="outline" size="sm" className="mt-2 w-full"
+                onClick={() => set({ start: 0, duration: Math.max(...timeline.map(item => item.start + item.duration)) })}>
+                Cobrir toda a sequência
+              </Button>
+            )}
           </Group>
         </div>
       </div>

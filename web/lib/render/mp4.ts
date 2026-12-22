@@ -1,6 +1,7 @@
 import { clipPose, transitionStyle } from '@/lib/sync/visual'
 import { normalizeTransition } from '@/lib/sync/presets'
 import { frameHold, motionTime, sourceTimeAt, sceneProps, TRANSITION_DURATION } from '../timeline'
+import { adjustmentsAt, adjustStyle } from '@/lib/sync/adjust'
 import {sceneFilterCss} from '@/lib/sceneFilters'
 import {drawSceneEffects} from '@/lib/sceneEffects'
 import { pitchPreservedClip, scheduleSceneAudio } from '@/lib/audio/preservePitch'
@@ -28,7 +29,7 @@ import {
 import type { TimedScene } from '../timeline'
 import { barLayout } from '@/lib/sync/barLayout'
 import { mediaUrl } from '@/lib/storage/media'
-import type { Asset, NarrationSegment, AudioClip, OverlayClip } from '@/types/project'
+import type { AdjustClip, Asset, NarrationSegment, AudioClip, OverlayClip } from '@/types/project'
 
 const videoFrames = new WeakMap<HTMLVideoElement, { input: Input; clampTime: (time: number) => number; frames: ReturnType<CanvasSink['canvasesAtTimestamps']> | null; sink: CanvasSink }>()
 
@@ -85,6 +86,7 @@ export interface RenderOptions {
 
 export interface RenderInput {
   transitionDuration?: number
+  adjustments?: AdjustClip[]
   timeline: TimedScene[]
   narration: NarrationSegment[]
   audioClips: AudioClip[]
@@ -601,6 +603,29 @@ async function renderFrame(
       ctx.restore()
     }
   }
+  const layers = adjustmentsAt(input.adjustments || [], time)
+  if (!layers.length) return
+  const look = adjustStyle(layers, height)
+  ctx.save()
+  if (look.filter) {
+    ctx.filter = look.filter
+    ctx.drawImage(ctx.canvas, 0, 0)
+    ctx.filter = 'none'
+  }
+  if (look.tint) {
+    ctx.globalCompositeOperation = 'overlay'
+    ctx.fillStyle = 'rgba(' + look.tint.color + ',' + look.tint.opacity + ')'
+    ctx.fillRect(0, 0, width, height)
+    ctx.globalCompositeOperation = 'source-over'
+  }
+  if (look.vignette) {
+    drawSceneEffects(ctx, width, height, { vignette: { enabled: true, intensity: 0.85 * look.vignette, softness: 0.45 / 0.85 } })
+  }
+  for (const layer of layers) {
+    if (layer.gradient?.enabled) drawSceneEffects(ctx, width, height, { gradient: layer.gradient })
+  }
+  ctx.restore()
+
 }
 
 /**
