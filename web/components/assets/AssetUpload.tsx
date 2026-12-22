@@ -2,13 +2,13 @@
 
 import { useCallback, useState, useRef, useEffect } from 'react'
 import { toast } from 'sonner'
-import { extractVideoArchive } from '@/lib/archive'
+import { extractMediaArchive } from '@/lib/archive'
 import type { AssetType } from '@/types/project'
 
 interface AssetUploadProps {
   projectId: string
   type: AssetType
-  onUpload: (file: File, signal?: AbortSignal, sequenceId?: string) => Promise<void>
+  onUpload: (file: File, type: AssetType, signal?: AbortSignal, sequenceId?: string) => Promise<void>
   onArchive?: (name: string, index: number) => Promise<string>
   onVideoSequence?: (name: string) => Promise<string>
   /** Called once after the whole batch finishes */
@@ -42,11 +42,9 @@ export function AssetUpload({ projectId, type, onUpload, onArchive, onVideoSeque
       if (controller.current && !controller.current.signal.aborted) return
       const batch = new AbortController()
       controller.current = batch
-      const acceptTypes = ACCEPT_TYPES[type].split(',')
-      const maxMB = MAX_SIZES[type] / (1024 * 1024)
       
       setUploading(true)
-      const expanded: { file: File; archive?: number }[] = []
+      const expanded: { file: File; mediaType: AssetType; archive?: number }[] = []
       const archives: string[] = []
       const ordered = Array.from(files)
       if (type === 'video' && ordered.every(file => /\.(zip|rar)$/i.test(file.name))) {
@@ -56,12 +54,12 @@ export function AssetUpload({ projectId, type, onUpload, onArchive, onVideoSeque
         if (batch.signal.aborted) return
         if (type === 'video' && /\.(zip|rar)$/i.test(file.name)) {
           try {
-            const clips = await extractVideoArchive(file)
+            const media = await extractMediaArchive(file)
             const index = archives.push(file.name) - 1
-            expanded.push(...clips.map(file => ({ file, archive: index })))
+            expanded.push(...media.map(file => ({ file, mediaType: file.type.startsWith('image/') ? 'image' as const : 'video' as const, archive: index })))
           }
           catch (error) { toast.error(`Não foi possível abrir ${file.name}`, { description: error instanceof Error ? error.message : String(error) }) }
-        } else expanded.push({ file })
+        } else expanded.push({ file, mediaType: type })
       }
       if (batch.signal.aborted) return
       // Validate all files first
@@ -69,13 +67,14 @@ export function AssetUpload({ projectId, type, onUpload, onArchive, onVideoSeque
       const badType: string[] = []
       const tooBig: string[] = []
       for (let i = 0; i < expanded.length; i++) {
-        const { file } = expanded[i]
+        const { file, mediaType } = expanded[i]
+        const acceptTypes = ACCEPT_TYPES[mediaType].split(',')
         if (!acceptTypes.some((t) => file.type.match(t))) badType.push(file.name)
-        else if (file.size > MAX_SIZES[type]) tooBig.push(file.name)
+        else if (file.size > MAX_SIZES[mediaType]) tooBig.push(`${file.name} (${MAX_SIZES[mediaType] / (1024 * 1024)} MB)`)
         else validFiles.push(expanded[i])
       }
       if (badType.length) toast.error(`${badType.length} arquivo(s) com formato não suportado`, { description: badType.join('\n') })
-      if (tooBig.length) toast.error(`${tooBig.length} arquivo(s) acima de ${maxMB}MB`, { description: tooBig.join('\n') })
+      if (tooBig.length) toast.error(`${tooBig.length} arquivo(s) acima do limite`, { description: tooBig.join('\n') })
 
       if (validFiles.length === 0) { controller.current = null; setUploading(false); return }
 
@@ -88,7 +87,7 @@ export function AssetUpload({ projectId, type, onUpload, onArchive, onVideoSeque
       // Upload files sequentially to avoid overwhelming the server; one failure doesn't stop the batch
       for (let i = 0; i < validFiles.length; i++) {
         if (batch.signal.aborted) return
-        const { file, archive } = validFiles[i]
+        const { file, archive, mediaType } = validFiles[i]
         setUploadCount({ current: i + 1, total: validFiles.length })
         try {
           if (archive !== undefined && onArchive && !targets.has(archive) && !failedArchives.has(archive)) {
@@ -98,7 +97,7 @@ export function AssetUpload({ projectId, type, onUpload, onArchive, onVideoSeque
           if (archive !== undefined && failedArchives.has(archive)) throw new Error('Não foi possível preparar a sequência deste arquivo.')
           if (batch.signal.aborted) return
           const target = archive === undefined && separateVideos && onVideoSequence ? await onVideoSequence(file.name) : archive === undefined ? undefined : targets.get(archive)
-          await onUpload(file, batch.signal, target)
+          await onUpload(file, mediaType, batch.signal, target)
         } catch (error) {
           if (batch.signal.aborted) return
           console.error(`Upload failed for ${file.name}:`, error)

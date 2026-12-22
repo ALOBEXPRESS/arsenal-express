@@ -3,11 +3,11 @@ import { compareMediaNames } from './mediaOrder'
 
 const MAX_FILE = 50 * 1024 * 1024
 const MAX_TOTAL = 500 * 1024 * 1024
-const mime = (name: string) => /\.mp4$/i.test(name) ? 'video/mp4' : /\.webm$/i.test(name) ? 'video/webm' : /\.mov$/i.test(name) ? 'video/quicktime' : ''
+const mime = (name: string) => /\.mp4$/i.test(name) ? 'video/mp4' : /\.webm$/i.test(name) ? 'video/webm' : /\.mov$/i.test(name) ? 'video/quicktime' : /\.jpe?g$/i.test(name) ? 'image/jpeg' : /\.png$/i.test(name) ? 'image/png' : /\.webp$/i.test(name) ? 'image/webp' : ''
 const filename = (name: string) => name.split(/[\\/]/).pop() || name
 
-/** Extract supported videos in memory, preserving archive modification timestamps. */
-export async function extractVideoArchive(archive: File): Promise<File[]> {
+/** Extract supported videos and images in memory, preserving archive modification timestamps. */
+export async function extractMediaArchive(archive: File): Promise<File[]> {
   if (archive.size > MAX_TOTAL) throw new Error('Arquivo compactado acima de 500 MB.')
   const data = await archive.arrayBuffer()
   const result: File[] = []
@@ -19,7 +19,7 @@ export async function extractVideoArchive(archive: File): Promise<File[]> {
     const headers = [...extractor.getFileList().fileHeaders]
     const selected = headers.filter(h => !h.flags.directory && mime(h.name))
     if (selected.some(h => h.flags.encrypted)) throw new Error('Arquivos protegidos por senha não são suportados.')
-    if (selected.some(h => h.unpSize > MAX_FILE) || selected.reduce((n, h) => n + h.unpSize, 0) > MAX_TOTAL) throw new Error('Vídeo acima de 50 MB ou conteúdo acima de 500 MB.')
+    if (selected.some(h => h.unpSize > MAX_FILE) || selected.reduce((n, h) => n + h.unpSize, 0) > MAX_TOTAL) throw new Error('Arquivo acima de 50 MB ou conteúdo acima de 500 MB.')
     if (selected.length) {
       for (const entry of extractor.extract({ files: selected.map(h => h.name) }).files) {
         if (!entry.extraction) continue
@@ -34,11 +34,11 @@ export async function extractVideoArchive(archive: File): Promise<File[]> {
     let total = 0
     for (const entry of entries) {
       const size = (entry as unknown as { _data?: { uncompressedSize?: number } })._data?.uncompressedSize
-      if (size == null || size > MAX_FILE || (total += size) > MAX_TOTAL) throw new Error('Vídeo acima de 50 MB ou conteúdo acima de 500 MB.')
+      if (size == null || size > MAX_FILE || (total += size) > MAX_TOTAL) throw new Error('Arquivo acima de 50 MB ou conteúdo acima de 500 MB.')
       const bytes = await entry.async('arraybuffer')
       result.push(new File([bytes], filename(entry.name), { type: mime(entry.name), lastModified: entry.date?.getTime() || archive.lastModified }))
     }
   }
-  if (!result.length) throw new Error('Nenhum vídeo MP4, WebM ou MOV encontrado no arquivo.')
+  if (!result.length) throw new Error('Nenhum vídeo ou imagem compatível encontrado no arquivo.')
   return result.sort((a, b) => compareMediaNames(a.name, b.name))
 }
