@@ -27,6 +27,7 @@ export function useTracks(projectId: string, subId: string) {
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const writeQueue = useRef<Promise<void>>(Promise.resolve())
   const saveError = useRef<unknown>(null)
+  const queuedWrites = useRef(0)
 
   const subprojects = useMemo(() => getSubprojects(project?.settings), [project])
   const sub = subprojects.find((s) => s.id === subId) || subprojects[0]
@@ -35,20 +36,23 @@ export function useTracks(projectId: string, subId: string) {
     clearTimeout(timer.current)
     const list = pending.current
     pending.current = null
-    if (list) writeQueue.current = writeQueue.current.then(async () => {
-      try {
-        await patchProjectConfig(projectId, { subprojects: list })
-        saveError.current = null
-      } catch (e) {
-        saveError.current = e
-        if (!pending.current) pending.current = list
-        toast.error('Não foi possível salvar a timeline', { description: e instanceof Error ? e.message : undefined })
-      }
-    })
+    if (list) {
+      queuedWrites.current++
+      writeQueue.current = writeQueue.current.then(async () => {
+        try {
+          await patchProjectConfig(projectId, { subprojects: list })
+          saveError.current = null
+        } catch (e) {
+          saveError.current = e
+          if (!pending.current) pending.current = list
+          toast.error('Não foi possível salvar a timeline', { description: e instanceof Error ? e.message : undefined })
+        }
+      }).finally(() => { queuedWrites.current-- })
+    }
     await writeQueue.current
     if (strict && saveError.current) throw saveError.current
   }, [projectId, queryClient])
-  useEffect(() => registerEditorSave(projectId, flush), [projectId, flush])
+  useEffect(() => registerEditorSave(projectId, flush, () => !!pending.current || queuedWrites.current > 0 || !!saveError.current), [projectId, flush])
 
   useEffect(
     () => () => {

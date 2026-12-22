@@ -10,6 +10,7 @@ import { confirmDialog } from '@/components/ui/confirm'
 import { useDragAsset, ASSET_MIME } from '@/lib/stores/drag'
 import { useUpdateAsset } from '@/lib/hooks/useAssets'
 import { toast } from 'sonner'
+import { isPinnedAudio } from '@/lib/subprojects'
 import { cn } from '@/lib/utils'
 
 interface AssetCardProps {
@@ -32,6 +33,8 @@ export function AssetCard({ asset, onDelete, onSelect, onPreview, onFavoriteStar
   const Icon = asset.type === 'audio' ? (asset.is_narration ? Mic : Music2) : ICONS[asset.type] || Clapperboard
   const setDragAsset = useDragAsset((s) => s.setAsset)
   const updateAsset = useUpdateAsset()
+  const pinningAudio = updateAsset.isPending && updateAsset.variables?.patch.metadata?.shared_audio === true
+  const audioPinned = isPinnedAudio(asset) || pinningAudio
 
   const handleFavoriteToggle = async (e: React.MouseEvent) => {
     e.stopPropagation()
@@ -192,12 +195,12 @@ export function AssetCard({ asset, onDelete, onSelect, onPreview, onFavoriteStar
           </span>
         ) : null}
 
-        {asset.type === 'audio' && <button type="button" disabled={isUpdating || !!asset.library_user_id} onPointerDown={e=>e.stopPropagation()} onDoubleClick={e=>e.stopPropagation()} onClick={async e=>{
+        {asset.type === 'audio' && <button type="button" disabled={isUpdating || audioPinned} aria-pressed={audioPinned} onPointerDown={e=>e.stopPropagation()} onDoubleClick={e=>e.stopPropagation()} onClick={async e=>{
           e.stopPropagation();setIsUpdating(true)
           try { await updateAsset.mutateAsync({id:asset.id,patch:{metadata:{...asset.metadata,library_project_id:asset.project_id,original_type:'asset',shared_audio:true}}});toast.success('Áudio fixado na biblioteca do projeto.') }
           catch(error){toast.error(error instanceof Error?error.message:'Não foi possível fixar o áudio.')}
           finally{setIsUpdating(false)}
-        }} aria-label={asset.library_user_id?'Áudio fixado em todas as sequências':'Fixar áudio em todas as sequências'} title={asset.library_user_id?'Áudio fixado em todas as sequências':'Fixar áudio em todas as sequências'} className="absolute right-1.5 top-1.5 rounded bg-black/70 p-1.5 text-white"><Pin className={cn('h-3.5 w-3.5',asset.library_user_id&&'fill-current text-primary')} /></button>}
+        }} aria-label={audioPinned?'Áudio fixado em todas as sequências':'Fixar áudio em todas as sequências'} title={audioPinned?'Áudio fixado em todas as sequências':'Fixar áudio em todas as sequências'} className="absolute right-1.5 top-1.5 rounded bg-black/70 p-1.5 text-white"><Pin className={cn('h-3.5 w-3.5',audioPinned&&'fill-current text-primary')} /></button>}
         {/* Favorite Button - Neon Style */}
         {(asset.type === 'video' || asset.type === 'image' || asset.type === 'asset') && (
           <button

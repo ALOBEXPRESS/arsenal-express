@@ -13,7 +13,7 @@ import { cn } from '@/lib/utils'
 import { confirmDialog } from '@/components/ui/confirm'
 import { isNarrationFilename } from '@/lib/narrationFilename'
 import { toast } from 'sonner'
-import { assetInSequence, isSharedSequenceMedia } from '@/lib/subprojects'
+import { assetInSequence, isPinnedAudio, isSharedSequenceMedia } from '@/lib/subprojects'
 import { useDeleteEmptyScenes, useInsertScene, useScenes } from '@/lib/hooks/useScenes'
 import { useQueryClient } from '@tanstack/react-query'
 import { scenesOf } from '@/lib/subprojects'
@@ -101,7 +101,14 @@ export function AssetLibrary({ onPreviewMedia, dynamicImport, showUpload, setSho
 
   const visibleAssets = (assets || []).filter(a => assetInSequence(a, sequenceId, referencedAssetIds))
   const projectAssets = visibleAssets.filter(a => a.type !== 'asset' && !isSharedSequenceMedia(a))
-  const sorted = sortByModificationDate(visibleAssets)
+  const byDate = sortByModificationDate(visibleAssets)
+  const audio = byDate.filter(asset => asset.type === 'audio')
+  const orderedAudio = [
+    ...audio.filter(asset => !isPinnedAudio(asset)),
+    ...audio.filter(isPinnedAudio),
+  ]
+  let audioIndex = 0
+  const sorted = byDate.map(asset => asset.type === 'audio' ? orderedAudio[audioIndex++] : asset)
   const normalizeSearch = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[_-]+/g, ' ')
   const searchTerms = normalizeSearch(search).trim().split(/\s+/).filter(Boolean)
   const filtered = sorted.filter(asset => (activeTab === 'all' || asset.type === activeTab) && searchTerms.every(term => normalizeSearch(asset.filename).includes(term)))

@@ -332,7 +332,18 @@ export function useUpdateAsset() {
       console.log('[useUpdateAsset] Success, updated data:', data)
       return data
     },
-    onSuccess: (data, { id }) => {
+    onSuccess: async (data, { id, patch }) => {
+      if (patch.metadata?.shared_audio === true) {
+        await queryClient.cancelQueries({ queryKey: ['assets'] })
+        queryClient.setQueriesData<Asset[]>({ queryKey: ['assets'] }, assets => assets?.map(asset =>
+          asset.id === id ? {
+            ...asset,
+            project_id: data.project_id,
+            library_user_id: data.library_user_id,
+            metadata: data.metadata,
+          } : asset
+        ))
+      }
       console.log('[useUpdateAsset] Invalidating queries for assets')
       // Invalidate all asset queries that might contain this asset
       queryClient.invalidateQueries({ queryKey: ['assets'] })

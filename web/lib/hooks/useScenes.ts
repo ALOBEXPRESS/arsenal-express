@@ -262,6 +262,7 @@ export function usePatchScene(projectId: string) {
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const writeQueue = useRef<Promise<void>>(Promise.resolve())
   const saveError = useRef<Error | null>(null)
+  const queuedWrites = useRef(0)
 
   const flush = useCallback(async (strict = false) => {
     const batch = [...pending.current.entries()]
@@ -277,11 +278,14 @@ export function usePatchScene(projectId: string) {
         saveError.current = null
       }
     }
-    writeQueue.current = writeQueue.current.catch(() => {}).then(write)
+    if (batch.length) {
+      queuedWrites.current++
+      writeQueue.current = writeQueue.current.catch(() => {}).then(write).finally(() => { queuedWrites.current-- })
+    }
     await writeQueue.current
     if (strict && saveError.current) throw saveError.current
   }, [projectId, queryClient])
-  useEffect(() => registerEditorSave(projectId, flush), [projectId, flush])
+  useEffect(() => registerEditorSave(projectId, flush, () => pending.current.size > 0 || queuedWrites.current > 0 || !!saveError.current), [projectId, flush])
 
   useEffect(
     () => () => {

@@ -111,6 +111,10 @@ type SequenceLibraryAsset = {
   metadata?: Record<string, any> | null
 }
 
+export function isPinnedAudio(asset: SequenceLibraryAsset) {
+  return !!asset.library_user_id || asset.metadata?.shared_audio === true
+}
+
 export function isSharedSequenceMedia(asset: SequenceLibraryAsset) {
   return !!asset.is_favorite || !!asset.library_user_id ||
     asset.metadata?.shared_audio === true || asset.metadata?.shared_image === true

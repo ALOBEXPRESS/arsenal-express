@@ -45,7 +45,7 @@ import { sequenceAssetIds, MAIN_SUB, scenesOf } from '@/lib/subprojects'
 import type { TimelineInput } from '@/lib/capcut/draft'
 import { cn } from '@/lib/utils'
 import { restoreSequenceTabs } from '@/lib/sequenceTabs'
-import { flushEditorSaves } from '@/lib/editor/pendingSaves'
+import { flushEditorSaves, hasPendingEditorSaves } from '@/lib/editor/pendingSaves'
 
 interface ProjectPageProps {
   params: Promise<{ id: string }>
@@ -66,11 +66,15 @@ export default function ProjectPage({ params }: ProjectPageProps) {
   const [showUpload, setShowUpload] = useState<Asset['type'] | null>(null)
   useEffect(() => { setDynamicImport(localStorage.getItem('editor.dynamicImport') !== 'off') }, [])
   async function afterSave(action: () => void | Promise<void>) {
+    const needsSave = hasPendingEditorSaves(id)
+    if (needsSave) setSavingNavigation(true)
     try {
-      await flushEditorSaves(id)
+      if (needsSave) await flushEditorSaves(id)
       await action()
     } catch {
       toast.error('Não foi possível concluir a ação. Tente novamente.')
+    } finally {
+      if (needsSave) setSavingNavigation(false)
     }
   }
   const [assemblyEntry, setAssemblyEntry] = useState<{projectId:string; subId:string; restore:(redo:boolean)=>Promise<void>} | null>(null)
@@ -407,12 +411,11 @@ export default function ProjectPage({ params }: ProjectPageProps) {
   const busy = autoAssemble.isPending || applyEffects.isPending
   const hasTimeline = exportTimelines.some((t) => t.timeline.length > 0 || t.narration.length > 0 || (t.overlays?.length ?? 0) > 0)
 
-  const closeSequenceTab = (sid: string) => {
+  const closeSequenceTab = (sid: string) => void afterSave(() => {
     const open = tracks.subprojects.filter(s => openSequenceIds.includes(s.id) || s.id === subId)
     const index = open.findIndex(s => s.id === sid)
     const remaining = open.filter(s => s.id !== sid)
     setOpenSequenceIds(remaining.map(s => s.id))
-    void tracks.flush()
     if (sid !== subId) return
     if (remaining.length) {
       setActiveSub(remaining[Math.min(index, remaining.length - 1)].id)
@@ -421,7 +424,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
       setClosingEditor(true)
       router.push(`/project/${id}/sequences`)
     }
-  }
+  })
 
   const outputFormat = tracks.sub.source_settings?.output_format || project.settings?.output_format || 'auto'
   const firstMedia = timeline[0]?.videoAsset || timeline[0]?.imageAsset
@@ -568,24 +571,14 @@ export default function ProjectPage({ params }: ProjectPageProps) {
       {/* Top bar */}
       <header className="flex items-center justify-between gap-4 border-b border-border bg-surface-1 px-3 py-2">
         <div className="flex min-w-0 items-center gap-3">
-          <Link href={`/project/${id}/sequences`} aria-label="Voltar às sequências">
-            <Button variant="ghost" size="icon">
-              <ArrowLeft />
-            </Button>
-          </Link>
+          <Button variant="ghost" size="icon" aria-label="Voltar às sequências" disabled={savingNavigation}
+            onClick={() => void afterSave(() => router.push(`/project/${id}/sequences`))}>
+            <ArrowLeft />
+          </Button>
           <LogoMark className="h-7 w-7" />
           <div className="min-w-0">
             <p className="eyebrow !text-[9px]">SyncExpress</p>
-            <h1 className="truncate font-display text-[15px] font-bold leading-tight"><button type="button" disabled={savingNavigation} className="hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" onClick={async () => {
-              setSavingNavigation(true)
-              try {
-                await flushEditorSaves(id)
-                router.push(`/project/${id}/sequences`)
-              } catch {
-                toast.error('Não foi possível salvar a edição. Tente novamente antes de sair.')
-                setSavingNavigation(false)
-              }
-            }}>{project.title}</button><span className="mx-2 text-muted-foreground">/</span><span className="text-primary">{tracks.sub.name}</span></h1>
+            <h1 className="truncate font-display text-[15px] font-bold leading-tight"><button type="button" disabled={savingNavigation} className="hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" onClick={() => void afterSave(() => router.push(`/project/${id}/sequences`))}>{project.title}</button><span className="mx-2 text-muted-foreground">/</span><span className="text-primary">{tracks.sub.name}</span></h1>
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -593,17 +586,10 @@ export default function ProjectPage({ params }: ProjectPageProps) {
             onClick={() => void afterSave(() => window.location.assign('/criadores'))}>
             Criadores
           </Button>
-          <Button variant="outline" size="sm" disabled={savingNavigation} onClick={async () => {
-            setSavingNavigation(true)
-            try {
-              await flushEditorSaves(id)
-              const returnTo = `/project/${id}?sequence=${encodeURIComponent(subId)}`
-              router.push('/settings/api-keys?returnTo=' + encodeURIComponent(returnTo))
-            } catch {
-              toast.error('Não foi possível salvar a edição. Tente novamente antes de sair.')
-              setSavingNavigation(false)
-            }
-          }}><KeyRound />{savingNavigation ? 'Salvando edição…' : 'Chaves de API'}</Button>
+          <Button variant="outline" size="sm" disabled={savingNavigation} onClick={() => void afterSave(() => {
+            const returnTo = `/project/${id}?sequence=${encodeURIComponent(subId)}`
+            router.push('/settings/api-keys?returnTo=' + encodeURIComponent(returnTo))
+          })}><KeyRound />{savingNavigation ? 'Salvando edição…' : 'Chaves de API'}</Button>
           {portrait && <button type="button" className="rounded-md border border-border px-3 py-2 text-xs hover:bg-surface-2" disabled={savingMonitorSide} onClick={async()=>{
             const next = !monitorRight
             setMonitorRight(next)

@@ -52,3 +52,23 @@ test('shared media remains visible after its original sequence is deleted', () =
   }
   assert.equal(assetInSequence({ id: 'unshared', metadata }, 'remaining'), false)
 })
+
+test('flushes only pending editor writes for the project being left', async () => {
+  const api = {}
+  const source = fs.readFileSync(path.join(__dirname, '../lib/editor/pendingSaves.ts'), 'utf8')
+  const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } })
+  new Function('exports', compiled.outputText)(api)
+  let pending = false
+  const calls = []
+  api.registerEditorSave('project', async () => assert.fail('clean writer flushed'), () => false)
+  api.registerEditorSave('other', async () => assert.fail('other project flushed'), () => true)
+  api.registerEditorSave('project', async strict => { calls.push(strict); pending = false }, () => pending)
+  assert.equal(api.hasPendingEditorSaves('project'), false)
+  await api.flushEditorSaves('project')
+  assert.deepEqual(calls, [])
+  pending = true
+  assert.equal(api.hasPendingEditorSaves('project'), true)
+  await api.flushEditorSaves('project')
+  assert.deepEqual(calls, [true])
+  assert.equal(api.hasPendingEditorSaves('project'), false)
+})
