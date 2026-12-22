@@ -464,7 +464,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
           </div>
           
           {/* Tab content */}
-          <div className="flex-1 overflow-y-auto">
+          <div className={cn("min-h-0 flex-1", sidebarTab === 'assets' ? "overflow-hidden" : "overflow-y-auto")}>
             {sidebarTab === 'assets' ? (
               <AssetLibrary onVideoSequence={async name => {
                 const sequence = await tracks.createVideoSequence(name)

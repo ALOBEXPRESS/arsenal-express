@@ -66,6 +66,7 @@ export function AssetLibrary({ onPreviewMedia, dynamicImport, showUpload, setSho
   const [previewId, setPreviewId] = useState<string | null>(null)
   const previewAsset = assets?.find((asset) => asset.id === previewId && (asset.type === 'video' || asset.type === 'audio'))
   const previewPanel = useRef<HTMLDivElement>(null)
+  const libraryScroll = useRef<HTMLDivElement>(null)
   const libraryGrid = useRef<HTMLDivElement>(null)
   const previewVisible = Boolean(previewAsset)
   const visibleId = previewAsset?.id
@@ -78,17 +79,19 @@ export function AssetLibrary({ onPreviewMedia, dynamicImport, showUpload, setSho
   useLayoutEffect(() => {
     const grid = libraryGrid.current
     const player = previewPanel.current?.querySelector('video, audio')
-    if (!visibleId || !grid || !player) return
+    const scroll = libraryScroll.current
+    if (!visibleId || !grid || !player || !scroll) return
     const card = grid.querySelector<HTMLElement>(`[data-library-id="${CSS.escape(visibleId)}"]`)
     const keepVisible = () => {
-      if (!card || !grid.clientHeight) return
-      const bounds = grid.getBoundingClientRect()
+      if (!card || !scroll.clientHeight) return
+      const bounds = scroll.getBoundingClientRect()
       const rect = card.getBoundingClientRect()
-      if (rect.top < bounds.top) grid.scrollTop += rect.top - bounds.top
-      else if (rect.bottom > bounds.bottom) grid.scrollTop += Math.min(rect.bottom - bounds.bottom, rect.top - bounds.top)
+      if (rect.top < bounds.top) scroll.scrollTop += rect.top - bounds.top
+      else if (rect.bottom > bounds.bottom) scroll.scrollTop += Math.min(rect.bottom - bounds.bottom, rect.top - bounds.top)
     }
     keepVisible()
     const observer = new ResizeObserver(keepVisible)
+    observer.observe(scroll)
     observer.observe(grid)
     const animation = matchMedia('(prefers-reduced-motion: reduce)').matches ? null :
       gsap.fromTo(player, { opacity: 0.4 }, { opacity: 1, duration: 0.15, clearProps: 'opacity' })
@@ -173,21 +176,17 @@ export function AssetLibrary({ onPreviewMedia, dynamicImport, showUpload, setSho
     }finally{toast.dismiss(toastId);if(dropController.current===controller){dropController.current=null;if(!controller.signal.aborted)setImporting(false)}}
   }
   return (
-    <div className={cn('relative flex h-full flex-col',fileDrag&&'ring-2 ring-inset ring-brand-cyan')} onDragOver={event=>{if(!Array.from(event.dataTransfer.types).includes('Files'))return;event.preventDefault();event.stopPropagation();event.dataTransfer.dropEffect='copy';setFileDrag(true)}} onDragLeave={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node|null))setFileDrag(false)}} onDrop={event=>{if(!Array.from(event.dataTransfer.types).includes('Files'))return;event.preventDefault();event.stopPropagation();setFileDrag(false);void importDroppedFiles(Array.from(event.dataTransfer.files))}}>
+    <div ref={libraryScroll} className={cn('relative h-full min-h-0 overflow-y-auto',fileDrag&&'ring-2 ring-inset ring-brand-cyan')} onDragOver={event=>{if(!Array.from(event.dataTransfer.types).includes('Files'))return;event.preventDefault();event.stopPropagation();event.dataTransfer.dropEffect='copy';setFileDrag(true)}} onDragLeave={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node|null))setFileDrag(false)}} onDrop={event=>{if(!Array.from(event.dataTransfer.types).includes('Files'))return;event.preventDefault();event.stopPropagation();setFileDrag(false);void importDroppedFiles(Array.from(event.dataTransfer.files))}}>
       {fileDrag&&<div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-surface-0/90 p-5 text-center text-sm font-medium text-brand-cyan">Solte vídeos, áudios ou imagens para importar</div>}
       {importing&&<p role="status" className="border-b border-border px-3 py-2 text-xs text-primary">Importando mídias…</p>}
-      <div className="space-y-3 border-b border-border p-3">
-        <div className="flex items-center justify-between">
-          <h2 className="font-display text-[15px] font-bold">Mídias</h2>
-        </div>
-
+      <div className="space-y-2 border-b border-border px-3 py-2">
         {dynamicImport && <div className="grid grid-cols-4 gap-1.5">
           {uploads.map((u) => (
             <button
               key={u.type}
               type="button"
               onClick={() => setShowUpload(u.type)}
-              className="flex cursor-pointer flex-col items-center gap-1 rounded-lg border border-dashed border-border py-2 text-[11px] text-muted-foreground transition-colors duration-200 hover:border-primary/60 hover:bg-primary/5 hover:text-foreground"
+              className="flex cursor-pointer flex-wrap items-center justify-center gap-1 rounded-lg border border-dashed border-border px-1 py-1.5 text-[11px] text-muted-foreground transition-colors duration-200 hover:border-primary/60 hover:bg-primary/5 hover:text-foreground"
             >
               <span className="flex items-center gap-1">
                 <Upload className="h-3 w-3" aria-hidden />
@@ -320,7 +319,7 @@ export function AssetLibrary({ onPreviewMedia, dynamicImport, showUpload, setSho
         </section></div>
       )}
 
-      <div ref={libraryGrid} className="min-h-0 flex-1 overflow-y-auto p-3">
+      <div ref={libraryGrid} className="p-3">
         {isLoading ? (
           <div className="grid grid-cols-[repeat(auto-fill,minmax(120px,1fr))] gap-2">
             {[...Array(6)].map((_, i) => (
