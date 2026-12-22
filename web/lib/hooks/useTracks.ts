@@ -293,7 +293,14 @@ export function useTracks(projectId: string, subId: string) {
       return target.id
     },
     saveAutomaticCaptions: (clips: OverlayClip[]) => saveSequenceEdit(s => ({ overlays: [...s.overlays.filter(o => !o.auto_caption), ...clips] })),
-    saveGeneratedNarration: (clips: Subproject['narration_track']) => saveSequenceEdit(() => ({ narration_track: clips })),
+    saveGeneratedNarration: (clips: Subproject['narration_track']) => saveSequenceEdit(s => {
+      const narration = [...s.narration_track]
+      for (const clip of clips) {
+        const lane = availableNarrationLane(narration, clip.start, clip.duration)
+        narration.push({ ...clip, lane })
+      }
+      return { narration_track: narration }
+    }),
     applyAssemblyBars,
     subprojects,
     sub,
