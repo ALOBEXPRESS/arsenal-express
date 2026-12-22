@@ -167,15 +167,13 @@ export async function renderMp4(input: RenderInput, options: RenderOptions): Pro
 
   for (let frame = 0; frame < totalFrames; frame++) {
     const t = frame / frameRate
-    if (signal?.aborted) {
-      await output.cancel()
-      throw new Error('Render aborted')
-    }
+    signal?.throwIfAborted()
 
     // Render the frame at time t
     await renderFrame(ctx, input, assetCache, t, width, height)
 
     // Capture canvas state and add to video track
+    signal?.throwIfAborted()
     await videoSource.add(t, Math.min(frameDuration, input.duration - t))
 
     frameIndex++
@@ -187,7 +185,9 @@ export async function renderMp4(input: RenderInput, options: RenderOptions): Pro
   await mixAndAddAudio(audioSource, input, assetCache, signal)
 
   // Finalize
+  signal?.throwIfAborted()
   await output.finalize()
+  signal?.throwIfAborted()
 
   const buffer = output.target.buffer
   if (!buffer) throw new Error('Output buffer is null')
@@ -682,7 +682,7 @@ async function mixAndAddAudio(
     if (!narration.asset) throw new Error('Narração sem arquivo de áudio disponível.')
     const buffer = (await load(narration.asset, true))!
     // Match browser playback: change tempo without pitching the voice up or down.
-    const prepared = await pitchPreservedClip(audioCtx, buffer, narration.in_point || 0, narration.duration, narration.speed || 1)
+    const prepared = await pitchPreservedClip(audioCtx, buffer, narration.in_point || 0, narration.duration, narration.speed || 1, signal)
     const source = audioCtx.createBufferSource(); source.buffer = prepared.buffer
     const gain = audioCtx.createGain(); gain.gain.value = narration.volume ?? 1
     source.connect(gain); gain.connect(audioCtx.destination)
@@ -706,7 +706,7 @@ async function mixAndAddAudio(
         gain.gain.setValueAtTime(sceneMixVolume(time,scene.start,scene.scene.metadata?.volume,input.narration,intervals),time)
       }
       gain.connect(audioCtx.destination)
-      await scheduleSceneAudio(audioCtx, buffer, scene, gain, scene.start)
+      await scheduleSceneAudio(audioCtx, buffer, scene, gain, scene.start, signal)
     } catch (err) {
       throw err
     }
@@ -737,7 +737,9 @@ async function mixAndAddAudio(
   }
 
   // Render the mixed audio
+  signal?.throwIfAborted()
   const renderedBuffer = await audioCtx.startRendering()
+  signal?.throwIfAborted()
 
   // Add to audio source
   await audioSource.add(renderedBuffer)

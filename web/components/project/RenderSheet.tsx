@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useMemo, useEffect } from 'react'
+import { useState, useMemo, useEffect, useRef } from 'react'
 import { ExportPreview } from './ExportPreview'
 import { Video, Download, Loader2, AlertCircle } from 'lucide-react'
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/sheet'
@@ -45,6 +45,7 @@ export function RenderSheet({ open, onOpenChange, projectTitle, timelines, activ
   const outputPresets = Object.fromEntries(Object.entries(PRESETS).map(([key, value]) => [key, { ...value, width: outputFormat === '1:1' ? value.height : isVertical ? value.height : value.width, height: outputFormat === '1:1' ? value.height : isVertical ? value.width : value.height }])) as typeof PRESETS
 
   const [preset, setPreset] = useState<PresetKey>(autoPreset)
+  const renderJob = useRef<AbortController | null>(null)
   const [rendering, setRendering] = useState(false)
   const [progress, setProgress] = useState(0)
   const [error, setError] = useState<string | null>(null)
@@ -62,9 +63,16 @@ export function RenderSheet({ open, onOpenChange, projectTitle, timelines, activ
   }),[chosen,transitionDuration])
   useEffect(()=>{setResultUrl(null)},[preset,chosen,outputFormat,open])
   useEffect(()=>()=>{if(resultUrl)URL.revokeObjectURL(resultUrl)},[resultUrl])
+  useEffect(() => {
+    if (!open) renderJob.current?.abort()
+    return () => renderJob.current?.abort()
+  }, [open])
   if (!chosen) return null
 
   const handleRender = async () => {
+    if (renderJob.current) return
+    const job = new AbortController()
+    renderJob.current = job
     // Keep the sequence name attached to this render, including repeat downloads.
     const filename = `${(chosen.name || projectTitle || 'Sequência').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').trim().replace(/[. ]+$/, '') || 'Sequência'}.mp4`
     setRendering(true)
@@ -83,11 +91,13 @@ export function RenderSheet({ open, onOpenChange, projectTitle, timelines, activ
         videoQuality: preset === '1080p' ? 8_000_000 : 4_000_000,
         audioCodec: 'aac',
         audioQuality: 128_000, // 128 kbps
-        onProgress: (p) => setProgress(Math.round(p * 100)),
+        signal: job.signal,
+        onProgress: (p) => { if (!job.signal.aborted) setProgress(Math.floor(p * 100)) },
       }
 
       const mp4 = await renderMp4(renderInput, options)
 
+      if (job.signal.aborted) return
       // Create download (force cast to BlobPart - mp4 is already Uint8Array from mediabunny)
       const blob = new Blob([mp4 as unknown as BlobPart], { type: 'video/mp4' })
       const url = URL.createObjectURL(blob)
@@ -100,9 +110,11 @@ export function RenderSheet({ open, onOpenChange, projectTitle, timelines, activ
       a.download = filename
       a.click()
     } catch (err) {
+      if (job.signal.aborted) return
       console.error('Render failed:', err)
       setError(err instanceof Error ? err.message : 'Erro desconhecido')
     } finally {
+      renderJob.current = null
       setRendering(false)
     }
   }
@@ -122,7 +134,7 @@ export function RenderSheet({ open, onOpenChange, projectTitle, timelines, activ
         </div>
 
         <div className="mt-8 space-y-6">
-          {open && <ExportPreview key={activeSubId} input={renderInput} width={outputPresets[preset].width} height={outputPresets[preset].height} resultUrl={resultUrl} />}
+          {open && !rendering && <ExportPreview key={activeSubId} input={renderInput} width={outputPresets[preset].width} height={outputPresets[preset].height} resultUrl={resultUrl} />}
           {/* Source format indicator */}
           <div className="rounded-lg border border-border bg-surface-2/50 p-4">
             <p className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
@@ -177,8 +189,8 @@ export function RenderSheet({ open, onOpenChange, projectTitle, timelines, activ
           {rendering && (
             <div className="space-y-3 rounded-lg border border-border bg-surface-2/30 p-4">
               <div className="flex items-center justify-between text-sm font-medium">
-                <span className="text-foreground">Renderizando...</span>
-                <span className="tabular-nums text-primary">{progress}%</span>
+                <span className="text-foreground">{progress === 100 ? "Processando áudio e finalizando MP4…" : "Renderizando vídeo…"}</span>
+                <span className="tabular-nums text-primary">{progress < 100 ? `${progress}%` : null}</span>
               </div>
               <Progress value={progress} />
             </div>
@@ -197,6 +209,8 @@ export function RenderSheet({ open, onOpenChange, projectTitle, timelines, activ
               </AlertDescription>
             </Alert>
           )}
+
+          {rendering && <Button type="button" variant="outline" onClick={() => renderJob.current?.abort()}>Cancelar renderização</Button>}
 
           {/* Render button */}
           <Button onClick={resultUrl ? () => onOpenChange(false) : handleRender} disabled={rendering} className="h-12 w-full text-base font-medium">
