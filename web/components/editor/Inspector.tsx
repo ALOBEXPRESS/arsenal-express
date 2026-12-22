@@ -26,6 +26,7 @@ import {
   RotateCcw,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { AdjustmentPresets } from './AdjustmentPresets'
 import { PropSlider, NumberField, AnimationParamsControls } from './PropControls'
 import { usePatchScene } from '@/lib/hooks/useScenes'
 import type { Tracks } from '@/lib/hooks/useTracks'
@@ -893,6 +894,9 @@ function InspectorSingle({ projectId, scenes, assets, narrationTrack, tracks, on
           }}
         />
         <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 py-4">
+          <Group title="Predefinições">
+            <AdjustmentPresets key={a.id} clip={a} onLoad={set} />
+          </Group>
           <Group title="Filtro">
             <div role="radiogroup" aria-label="Filtro da camada de ajuste" className="grid grid-cols-3 gap-1.5">
               {LOOKS.map((l) => {
