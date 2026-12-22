@@ -26,6 +26,8 @@ export function AssetCard({ asset, onDelete, onSelect, onPreview, onFavoriteStar
   const confirmingDelete = useRef(false)
   const videoRef = useRef<HTMLVideoElement>(null)
   const [isUpdating, setIsUpdating] = useState(false)
+  const [draftName, setDraftName] = useState<string | null>(null)
+  const savingName = useRef(false)
   const thumb = asset.metadata?.thumbnail as string | undefined
   const Icon = asset.type === 'audio' ? (asset.is_narration ? Mic : Music2) : ICONS[asset.type] || Clapperboard
   const setDragAsset = useDragAsset((s) => s.setAsset)
@@ -84,9 +86,29 @@ export function AssetCard({ asset, onDelete, onSelect, onPreview, onFavoriteStar
     }
   }
 
+  const saveName = async () => {
+    if (savingName.current || draftName === null) return
+    const filename = draftName.trim()
+    if (!filename || filename === asset.filename) {
+      setDraftName(null)
+      return
+    }
+    savingName.current = true
+    setIsUpdating(true)
+    try {
+      await updateAsset.mutateAsync({ id: asset.id, patch: { filename } })
+      setDraftName(null)
+    } catch {
+      toast.error('Não foi possível renomear a mídia.')
+    } finally {
+      savingName.current = false
+      setIsUpdating(false)
+    }
+  }
+
   return (
     <div ref={node => animateArrival(node, 'asset', asset.id)}
-      draggable
+      draggable={draftName === null}
       role="button"
       tabIndex={0}
       aria-label={asset.type === 'video' ? `Pré-visualizar ${asset.filename}` : `Selecionar ${asset.filename}`}
@@ -225,7 +247,27 @@ export function AssetCard({ asset, onDelete, onSelect, onPreview, onFavoriteStar
       </div>
 
       {/* Filename */}
-      <p className="truncate px-2 py-1.5 text-[11px] text-foreground/85">{asset.filename}</p>
+      {draftName === null ? (
+        <button type="button" title="Clique para renomear" aria-label={`Renomear ${asset.filename}`}
+          disabled={isUpdating}
+          onClick={event => { event.stopPropagation(); setDraftName(asset.filename) }}
+          className="block w-full cursor-text truncate px-2 py-1.5 text-left text-[11px] text-foreground/85 hover:text-primary focus-visible:outline-primary">
+          {asset.filename}
+        </button>
+      ) : (
+        <input aria-label="Nome da mídia" autoFocus maxLength={255}
+          onFocus={event => event.target.select()} value={draftName} readOnly={isUpdating}
+          onChange={event => setDraftName(event.target.value)}
+          onClick={event => event.stopPropagation()}
+          onBlur={() => void saveName()}
+          onKeyDown={event => {
+            event.stopPropagation()
+            if (event.key === 'Enter' || event.key === 'Escape') event.preventDefault()
+            if (event.key === 'Enter') void saveName()
+            if (event.key === 'Escape' && !savingName.current) setDraftName(null)
+          }}
+          className="block w-full bg-surface-0 px-2 py-1.5 text-[11px] text-foreground outline outline-1 -outline-offset-1 outline-primary" />
+      )}
 
       {/* Narration Toggle - Audio Only */}
       {asset.type === 'audio' && (
