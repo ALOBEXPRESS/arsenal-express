@@ -60,13 +60,24 @@ export async function POST(request: Request) {
      const {data:accounts,error}=await storageAdmin().from('user_api_credentials').select('provider').eq('user_id',user.id).or('provider.eq.musicapi,provider.like.musicapi:%').order('provider')
      if(error)return fail('Não foi possível consultar as contas MusicAPI.',503)
      let taskId='', selectedAccount=''
-     for(const candidate of [...new Set([data.account,...accounts.map(row=>String(row.provider))])]){
+     for(const candidate of [...new Set([data.account,...accounts.map(row=>String(row.provider)), 'musicapi'])]){
        const credential=await effectiveApiKey(user.id,candidate,user.isAdmin)
        if(!credential)continue
        const response=await fetch(api+'/producer/create',{method:'POST',headers:{Authorization:'Bearer '+credential,'Content-Type':'application/json'},body:JSON.stringify({task_type:'create_music',sound:'instrumental, no vocals. '+data.prompt,lyrics:'',length:data.seconds}),signal:submissionSignal})
        const result=await response.json().catch(()=>null)
        if(response.ok && result?.task_id){taskId=result.task_id;selectedAccount=candidate;break}
-       if(response.status===403 && /remaining credits are not enough/i.test(String(result?.error||result?.message||'')))continue
+       // Only switch after an explicit rejection. A timeout may already have created a task.
+       const creditError = /(?:insufficient|out of|not enough|no remaining)[ _-]+credits?|credits?.{0,40}(?:not enough|insufficient|exhausted|depleted)/i.test(JSON.stringify(result))
+       if (!result?.task_id && (response.status === 402 || ([400, 403, 422].includes(response.status) && creditError))) continue
+       if (response.status === 403 && !result?.task_id) {
+         const balance = await fetch(api+'/get-credits', {
+           headers: { Authorization: 'Bearer '+credential },
+           signal: submissionSignal,
+           cache: 'no-store',
+         }).then(res => res.ok ? res.json() : null).catch(() => null)
+         const credits = z.object({ credits: z.number().nonnegative(), extra_credits: z.number().nonnegative().default(0) }).safeParse(balance)
+         if (credits.success && credits.data.credits + credits.data.extra_credits === 0) continue
+       }
        return fail('MusicAPI recusou a geração. Confira a conta e os parâmetros.',response.ok?502:response.status)
      }
      if(!taskId)return fail('Nenhuma conta MusicAPI possui créditos suficientes.',402)
@@ -87,7 +98,7 @@ export async function POST(request: Request) {
      const {data:accounts,error} = await storageAdmin().from('user_api_credentials')
        .select('provider').eq('user_id',user.id).or('provider.eq.daydream,provider.like.daydream:%').order('provider')
      if(error)return fail('Não foi possível consultar as contas Daydream.',503)
-     const candidates = [...new Set([data.account,...accounts.map(row=>String(row.provider))])]
+     const candidates = [...new Set([data.account,...accounts.map(row=>String(row.provider)), 'musicapi'])]
      let created: Response | undefined
      let verifiedEmpty = true
      for(const candidate of candidates){
