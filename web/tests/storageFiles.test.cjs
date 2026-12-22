@@ -6,6 +6,8 @@ test('protects scene, narration, overlay and shared references; ignores archived
  const files=await api.ownedFiles(db({assets,scenes:[{video_asset_id:'scene'}],projects:[{id:'p',name:'Series',config:{subprojects:[{narration_track:[{asset_id:'voice'}],overlays:[{asset_id:'overlay'}]}],organization_backup:{asset_id:'unused'}}},{id:'archived',config:{archived_into:'p',audio_clips:[{asset_id:'unused'}]}}]}))
  const byId=id=>files.find(f=>f.id===id)
  assert.equal(byId('unused').protected,false)
+ for(const id of ['scene','voice','overlay'])assert.equal(byId(id).inUse,true)
+ for(const id of ['unused','favorite','pinned'])assert.equal(byId(id).inUse,false)
  for(const id of ['scene','voice','overlay','favorite','pinned'])assert.equal(byId(id).protected,true)
  assert.equal(files[0].id,'pinned');assert.equal(byId('unused').project,'Series')
 })

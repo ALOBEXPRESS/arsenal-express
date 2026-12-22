@@ -20,7 +20,8 @@ export async function downloadMedia(asset: Pick<Asset, 'id' | 'storage_path' | '
   return response.blob()
 }
 
-export async function deleteMedia(id: string): Promise<void> {
-  const response = await fetch(`/api/media/${encodeURIComponent(id)}`, { method: 'DELETE' })
+export async function deleteMedia(id: string, projectId?: string): Promise<void> {
+  const query = projectId ? `?projectId=${encodeURIComponent(projectId)}` : ''
+  const response = await fetch(`/api/media/${encodeURIComponent(id)}${query}`, { method: 'DELETE' })
   if (!response.ok) { const data = await response.json(); throw new Error(data.error || 'Falha ao excluir mídia') }
 }

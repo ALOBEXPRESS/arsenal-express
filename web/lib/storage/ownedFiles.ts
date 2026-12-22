@@ -32,6 +32,7 @@ export async function ownedFiles(db: SupabaseClient) {
   return assets.map(a => ({ id: a.id, name: a.filename, kind: a.kind,
     bytes: Number(a.file_size_bytes) || 0, provider: a.metadata?.storage_provider === 'r2' ? 'R2' : 'Supabase',
     project: names.get(a.project_id) || 'Biblioteca compartilhada',
+    inUse: used.has(a.id),
     protected: used.has(a.id) || !!a.is_favorite || !!a.library_user_id,
     reason: used.has(a.id) ? 'Em uso na edição' : a.is_favorite || a.library_user_id ? 'Favorito ou fixado' : 'Sem uso na edição',
   })).sort((a,b) => b.bytes - a.bytes)

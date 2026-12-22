@@ -162,12 +162,12 @@ export function useUploadAsset() {
 }
 
 // Delete asset
-export function useDeleteAsset() {
+export function useDeleteAsset(projectId?: string) {
   const queryClient = useQueryClient()
 
   return useMutation({
     mutationFn: async (asset: Asset) => {
-      await deleteMedia(asset.id)
+      await deleteMedia(asset.id, projectId)
     },
     onSuccess: async (_, asset) => {
       await queryClient.cancelQueries({ queryKey: ['assets'] })
