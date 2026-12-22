@@ -241,7 +241,7 @@ export function NarrationButton({ onGenerated, projectId, sequenceId, tracks, ti
       const end = sequenceDuration > 0 ? sequenceDuration : length
       const clips = Array.from({ length: Math.ceil(end / length) }, (_, index) => ({
         id: crypto.randomUUID(), asset_id: asset.id, start: index * length,
-        duration: Math.min(length, end - index * length), volume: 0.3, speed: 1,
+        duration: Math.min(length, end - index * length), volume: 0.2, speed: 1,
       }))
       const clipId = clips[0].id
       tracks.replaceAudioParts([], clips)

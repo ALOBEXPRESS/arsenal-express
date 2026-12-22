@@ -27,7 +27,15 @@ export function duckingRanges(clip: AudioClip, timeline: TimedScene[], narration
       for (const part of parts) if (part.end > part.start) ranges.push({ start: start + part.start, end: start + part.end })
     }
   }
-  for (const n of narration) if (n.asset && (n.volume ?? 1) > 0) append(n.asset.id, n.start, n.duration, n.in_point || 0, n.speed || 1)
+  for (const n of narration) {
+    if (!n.asset || (n.volume ?? 1) <= 0 || n.duration <= 0) continue
+    if (detected[n.asset.id]?.length) {
+      append(n.asset.id, n.start, n.duration, n.in_point || 0, n.speed || 1)
+    } else {
+      // Use the narration clip bounds until we have speech timestamps.
+      ranges.push({ start: n.start, end: n.start + n.duration })
+    }
+  }
   for (const t of timeline) if (t.videoAsset && t.scene.metadata?.volume !== 0) {
     append(t.videoAsset.id, t.start, t.duration, t.trim, t.rate || 1, t.scene.metadata?.voice_mute_intervals || [])
   }
