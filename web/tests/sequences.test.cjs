@@ -37,3 +37,18 @@ test('splitting multiple narration files rebuilds only the active episode and cr
   assert.deepEqual(targets[2].source_settings, {output_format: '9:16'})
   assert.deepEqual(list.map(s => s.id), ['main', 'episode-2', 'episode-3'])
 })
+
+
+test('shared media remains visible after its original sequence is deleted', () => {
+  const metadata = { sequence_id: 'deleted' }
+  for (const asset of [
+    { id: 'favorite-video', is_favorite: true, metadata },
+    { id: 'favorite-image', is_favorite: true, metadata },
+    { id: 'pinned-audio', metadata: { ...metadata, shared_audio: true } },
+    { id: 'shared-image', metadata: { ...metadata, shared_image: true } },
+  ]) {
+    assert.equal(assetInSequence(asset, 'remaining'), true)
+    assert.equal(assetInSequence(asset, 'new-sequence'), true)
+  }
+  assert.equal(assetInSequence({ id: 'unshared', metadata }, 'remaining'), false)
+})

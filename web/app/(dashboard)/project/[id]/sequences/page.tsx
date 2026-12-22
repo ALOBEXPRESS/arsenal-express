@@ -25,7 +25,7 @@ export default function SequencesPage({params}:{params:Promise<{id:string}>}){
  const sequences=project.settings?.sequence_creation_required?[]:getSubprojects(project.settings)
  const remove=async(sequence:Subproject)=>{
  if(busy||deleting||loadingScenes||scenesError)return
- if(!await confirmDialog({title:`Excluir “${sequence.name}”?`,description:'A sequência, seus cortes, legendas e faixas serão excluídos permanentemente. Os arquivos da biblioteca e as outras sequências serão preservados.',confirmLabel:'Excluir sequência',tone:'danger'}))return
+ if(!await confirmDialog({title:`Excluir “${sequence.name}”?`,description:'A sequência, seus cortes, legendas e faixas serão excluídos permanentemente. Os arquivos ficam na biblioteca. Os áudios fixados e os clipes e imagens favoritos continuam disponíveis nas outras sequências.',confirmLabel:'Excluir sequência',tone:'danger'}))return
  setDeleting(sequence.id)
  try{
  const ids=scenesOf(scenes,sequence.id,new Set(sequences.map(s=>s.id))).map(scene=>scene.id)
@@ -35,7 +35,7 @@ export default function SequencesPage({params}:{params:Promise<{id:string}>}){
  if(localStorage.getItem(`syncexpress.sub.${id}`)===sequence.id)localStorage.removeItem(`syncexpress.sub.${id}`)
  toast.success('Sequência excluída')
  }catch(error){toast.error(error instanceof Error?error.message:'Não foi possível excluir a sequência.')}
- finally{await Promise.all([cache.invalidateQueries({queryKey:['project',id]}),cache.invalidateQueries({queryKey:['scenes',id]}),cache.invalidateQueries({queryKey:['projects']})]);setDeleting(null)}
+ finally{await Promise.all([cache.invalidateQueries({queryKey:['project',id]}),cache.invalidateQueries({queryKey:['scenes',id]}),cache.invalidateQueries({queryKey:['assets',id]}),cache.invalidateQueries({queryKey:['projects']})]);setDeleting(null)}
  }
  const create=async(e:React.FormEvent)=>{
  e.preventDefault();if(busy)return;setBusy(true)

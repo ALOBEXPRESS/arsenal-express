@@ -13,7 +13,7 @@ import { cn } from '@/lib/utils'
 import { confirmDialog } from '@/components/ui/confirm'
 import { isNarrationFilename } from '@/lib/narrationFilename'
 import { toast } from 'sonner'
-import { assetInSequence } from '@/lib/subprojects'
+import { assetInSequence, isSharedSequenceMedia } from '@/lib/subprojects'
 import { useDeleteEmptyScenes, useInsertScene, useScenes } from '@/lib/hooks/useScenes'
 import { useQueryClient } from '@tanstack/react-query'
 import { scenesOf } from '@/lib/subprojects'
@@ -100,7 +100,7 @@ export function AssetLibrary({ onPreviewMedia, dynamicImport, showUpload, setSho
 
 
   const visibleAssets = (assets || []).filter(a => assetInSequence(a, sequenceId, referencedAssetIds))
-  const projectAssets = visibleAssets.filter(a => a.type !== 'asset' && !a.library_user_id && !a.is_favorite)
+  const projectAssets = visibleAssets.filter(a => a.type !== 'asset' && !isSharedSequenceMedia(a))
   const sorted = sortByModificationDate(visibleAssets)
   const normalizeSearch = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[_-]+/g, ' ')
   const searchTerms = normalizeSearch(search).trim().split(/\s+/).filter(Boolean)

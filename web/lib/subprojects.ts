@@ -105,12 +105,23 @@ export function sequenceAssetIds(sub: Subproject, scenes: Scene[]): Set<string> 
   return ids
 }
 
+type SequenceLibraryAsset = {
+  is_favorite?: boolean
+  library_user_id?: string | null
+  metadata?: Record<string, any> | null
+}
+
+export function isSharedSequenceMedia(asset: SequenceLibraryAsset) {
+  return !!asset.is_favorite || !!asset.library_user_id ||
+    asset.metadata?.shared_audio === true || asset.metadata?.shared_image === true
+}
+
 export function assetInSequence(
-  asset: {id: string; is_favorite?: boolean; library_user_id?: string | null; metadata?: Record<string, any> | null},
+  asset: SequenceLibraryAsset & { id: string },
   sequenceId?: string,
   referenced?: Set<string>
 ) {
-  return !!asset.is_favorite || !!asset.library_user_id || !sequenceId || !asset.metadata?.sequence_id ||
+  return isSharedSequenceMedia(asset) || !sequenceId || !asset.metadata?.sequence_id ||
     asset.metadata.sequence_id === sequenceId || !!referenced?.has(asset.id)
 }
 
