@@ -56,13 +56,14 @@ export async function POST(request: Request) {
        if(!audio.ok)return fail('Não foi possível baixar a música gerada.',502)
        return new Response(audio.body,{headers:{'Content-Type':audio.headers.get('content-type')?.startsWith('audio/') ? audio.headers.get('content-type')! : (audioUrl.pathname.endsWith('.mp3') ? 'audio/mpeg' : 'audio/mp4'),'Cache-Control':'no-store'}})
      }
-     const submissionSignal = AbortSignal.any([request.signal, AbortSignal.timeout(20000)])
+
      const {data:accounts,error}=await storageAdmin().from('user_api_credentials').select('provider').eq('user_id',user.id).or('provider.eq.musicapi,provider.like.musicapi:%').order('provider')
      if(error)return fail('Não foi possível consultar as contas MusicAPI.',503)
      let taskId='', selectedAccount=''
      for(const candidate of [...new Set([data.account,...accounts.map(row=>String(row.provider)), 'musicapi'])]){
        const credential=await effectiveApiKey(user.id,candidate,user.isAdmin)
        if(!credential)continue
+       const submissionSignal = AbortSignal.any([request.signal, AbortSignal.timeout(20000)])
        const response=await fetch(api+'/producer/create',{method:'POST',headers:{Authorization:'Bearer '+credential,'Content-Type':'application/json'},body:JSON.stringify({task_type:'create_music',sound:'instrumental, no vocals. '+data.prompt,lyrics:'',length:data.seconds}),signal:submissionSignal})
        const result=await response.json().catch(()=>null)
        if(response.ok && result?.task_id){taskId=result.task_id;selectedAccount=candidate;break}
@@ -185,5 +186,15 @@ export async function POST(request: Request) {
    if(music)return new Response(response.body,{headers:{'Content-Type':'audio/mpeg','Cache-Control':'no-store'}})
    const subscription=await response.json()
    return NextResponse.json({used:subscription.character_count,limit:subscription.character_limit})
- }catch{return fail('Serviço de música indisponível. Tente novamente.',502)}
+ } catch (cause) {
+   const name = cause instanceof Error ? cause.name : 'UnknownError'
+   console.error('music service request failed', { action: parsed.data.action, provider: parsed.data.account.split(':')[0], name })
+   if (name === 'TimeoutError' || name === 'AbortError') {
+     return fail('A consulta ao serviço de música excedeu o tempo de espera. Se já iniciou uma geração, confira o histórico no provedor antes de repetir.', 504)
+   }
+   if (cause instanceof Error && cause.message === 'Não foi possível consultar sua chave de API. Tente novamente.') {
+     return fail(cause.message, 503)
+   }
+   return fail('Falha de comunicação ao processar o pedido de música. Confira o histórico no provedor antes de repetir.', 502)
+ }
 }
