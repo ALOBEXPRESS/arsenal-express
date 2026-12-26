@@ -1,5 +1,7 @@
 'use client'
 
+import { waitForMusicTask, MusicTaskError, type MusicTask } from '@/lib/musicTask'
+
 import { fitDaydreamPrompt } from '@/lib/musicPrompt'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
@@ -201,6 +203,23 @@ export function NarrationButton({ onGenerated, projectId, sequenceId, tracks, ti
   }
   const [seconds,setSeconds]=useState(60)
   const [musicAccount,setMusicAccount]=useState('musicapi')
+  const musicTaskStorageKey = `syncexpress.musicTask.${projectId}.${sequenceId}`
+  const [pendingMusicTask, setPendingMusicTask] = useState<MusicTask | null>(null)
+  useEffect(() => {
+    try {
+      const task = JSON.parse(localStorage.getItem(musicTaskStorageKey) || 'null')
+      const valid = task && typeof task.taskId === 'string' && task.taskId.length > 0 && task.taskId.length <= 256 && typeof task.account === 'string' && /^musicapi(?::[A-Za-z0-9_@.+-]{1,128})?$/.test(task.account)
+      setPendingMusicTask(valid ? task : null)
+      if (valid) setMusicAccount(task.account)
+    } catch { setPendingMusicTask(null) }
+  }, [musicTaskStorageKey])
+  function rememberMusicTask(task: MusicTask | null) {
+    setPendingMusicTask(task)
+    try {
+      if (task) localStorage.setItem(musicTaskStorageKey, JSON.stringify(task))
+      else localStorage.removeItem(musicTaskStorageKey)
+    } catch {}
+  }
   const musicProviders = { elevenlabs: 'ElevenLabs', google: 'Google · Lyria', daydream: 'Daydream', musicapi: 'MusicAPI' }
   const provider = musicAccount.split(':')[0]
   const musicTooLong = provider === 'daydream' && Array.from(prompt.trim()).length > 400
@@ -212,22 +231,23 @@ export function NarrationButton({ onGenerated, projectId, sequenceId, tracks, ti
     job.current=controller
     setProgress('Gerando música…')
     try {
-      let response=await fetch('/api/elevenlabs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'music',prompt:provider === 'daydream' ? fitDaydreamPrompt(prompt) : prompt,seconds,account:musicAccount}),signal:controller.signal})
-      if (provider === 'musicapi' && response.status === 202) {
-        const { taskId, account } = await response.json()
-        if (typeof taskId !== 'string' || typeof account !== 'string') throw Error('MusicAPI retornou um pedido inválido.')
-        const deadline = Date.now() + 180000
-        do {
-          await new Promise(resolve => setTimeout(resolve, 3000))
-          if (controller.signal.aborted) return
-          response = await fetch('/api/elevenlabs', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ action: 'music-status', taskId, account }),
-            signal: controller.signal,
-          })
-        } while (response.status === 202 && Date.now() < deadline)
-        if (response.status === 202) throw Error('A música ainda está sendo gerada. Confira o histórico do MusicAPI antes de repetir.')
+      let response: Response
+      if (pendingMusicTask) {
+        setProgress('Consultando música pendente…')
+        response = await waitForMusicTask(pendingMusicTask, controller.signal)
+      } else {
+        response = await fetch('/api/elevenlabs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'music',prompt:provider === 'daydream' ? fitDaydreamPrompt(prompt) : prompt,seconds,account:musicAccount}),signal:controller.signal})
+        if (provider === 'musicapi' && response.status === 202) {
+          const result = await response.json()
+          if (result.error) throw Error(result.error)
+          const { taskId, account } = result
+          if (typeof taskId !== 'string' || typeof account !== 'string') throw Error('MusicAPI retornou um pedido inválido. Confira o histórico antes de repetir.')
+          const task = { taskId, account }
+          rememberMusicTask(task)
+          setMusicAccount(account)
+          setProgress('Aguardando a música…')
+          response = await waitForMusicTask(task, controller.signal)
+        }
       }
       if (!response.ok) {
         const details = await response.json().catch(() => null)
@@ -246,10 +266,14 @@ export function NarrationButton({ onGenerated, projectId, sequenceId, tracks, ti
       const clipId = clips[0].id
       tracks.replaceAudioParts([], clips)
       await tracks.flush(true)
+      rememberMusicTask(null)
       setMusicOpen(false)
       onGenerated(`audio:${clipId}`)
       toast.success('Música adicionada à faixa Áudio.')
-    }catch(e){if(!controller.signal.aborted)toast.error(e instanceof Error?e.message:'Falha ao gerar música.')}
+    } catch (e) {
+      if (e instanceof MusicTaskError && e.terminal) rememberMusicTask(null)
+      if (!controller.signal.aborted) toast.error(e instanceof Error ? e.message : 'Falha ao gerar música.')
+    }
     finally{job.current=null;setProgress('')}
   }
   return <>
@@ -259,7 +283,7 @@ export function NarrationButton({ onGenerated, projectId, sequenceId, tracks, ti
         <DialogHeader><DialogTitle>Adicionar música</DialogTitle><DialogDescription>Crie uma trilha instrumental para esta sequência.</DialogDescription></DialogHeader>
         <div className="grid min-w-0 gap-3 sm:grid-cols-[2fr_3fr]">
           <label className="min-w-0 text-sm">Provedor
-            <select className={fieldStyle} value={provider} onChange={e=>setMusicAccount(e.target.value)}>
+            <select className={fieldStyle} value={provider} disabled={!!progress || !!pendingMusicTask} onChange={e=>setMusicAccount(e.target.value)}>
               {Object.entries(musicProviders).map(([id,name])=>{
                 const disabled = id !== 'musicapi'
                 return <option key={id} value={id} disabled={disabled}>{name}{disabled ? ' · Indisponível' : ''}</option>
@@ -267,7 +291,7 @@ export function NarrationButton({ onGenerated, projectId, sequenceId, tracks, ti
             </select>
           </label>
           <label className="min-w-0 text-sm">Conta
-            <select className={fieldStyle} value={musicAccount} onChange={e=>setMusicAccount(e.target.value)}>
+            <select className={fieldStyle} value={musicAccount} disabled={!!progress || !!pendingMusicTask} onChange={e=>setMusicAccount(e.target.value)}>
               <option value={provider}>Padrão</option>
               {providerAccounts.map(id=><option key={id} value={id}>{id.split(':')[1]}</option>)}
             </select>
@@ -279,13 +303,14 @@ export function NarrationButton({ onGenerated, projectId, sequenceId, tracks, ti
           </div>
           <textarea id="music-description" className={fieldStyle+' min-h-24 resize-y'} maxLength={2000} value={prompt} onChange={e=>saveMusicPrompt(e.target.value)}/>
         </div>
+        {pendingMusicTask && <p className="text-sm text-muted-foreground">Pedido pendente em {pendingMusicTask.account.split(':')[1] || 'Conta padrão'}. Retome para acompanhar a mesma geração.</p>}
         {error && <p role="alert">{error}</p>}
         <div className="flex flex-wrap items-end justify-between gap-3 border-t border-border pt-4">
           <label className="text-sm">Duração em segundos
             <input className={fieldStyle+' block max-w-24 font-mono'} type="number" min={3} max={60} value={seconds || ''} onChange={e=>setSeconds(Number(e.target.value))}/>
           </label>
           {provider === 'daydream' && <p className={musicTooLong ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}>{Array.from(prompt.trim()).length}/400 caracteres{musicTooLong ? ' · A descrição será encurtada automaticamente para o Daydream.' : ''}</p>}
-          <Button disabled={!!progress||!prompt.trim()||!Number.isInteger(seconds)||seconds<3||seconds>60} onClick={generateMusic}>{progress||'Gerar e adicionar música'}</Button>
+          <Button disabled={!!progress||(!pendingMusicTask && (!prompt.trim()||!Number.isInteger(seconds)||seconds<3||seconds>60))} onClick={generateMusic}>{progress || (pendingMusicTask ? 'Retomar música' : 'Gerar e adicionar música')}</Button>
         </div>
       </DialogContent>
     </Dialog>

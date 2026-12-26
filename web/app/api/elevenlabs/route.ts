@@ -1,3 +1,4 @@
+import { streamMusicSubmission } from '@/lib/musicSubmission'
 import { isAllowedOrigin } from '@/lib/requestOrigin'
 import { fitDaydreamPrompt } from '@/lib/musicPrompt'
 import {NextResponse} from 'next/server'
@@ -46,24 +47,28 @@ export async function POST(request: Request) {
        const response=await fetch(api+'/producer/task/'+encodeURIComponent(data.taskId),{headers:{Authorization:'Bearer '+key},signal:AbortSignal.any([request.signal, AbortSignal.timeout(8000)]),cache:'no-store'})
        const result=await response.json().catch(()=>null)
        if(response.status===202 || result?.code===202)return NextResponse.json({pending:true},{status:202})
-       if(!response.ok || result?.type==='failed' || result?.type==='api_error')return fail('A geração MusicAPI falhou. Consulte a conta antes de tentar novamente.',502)
+       if ([429, 500, 502, 503, 504].includes(response.status)) return NextResponse.json({ pending: true }, { status: 202 })
+       if (!response.ok) return fail('Não foi possível consultar o pedido MusicAPI (HTTP '+response.status+').', response.status)
+       if (result?.type === 'failed') return NextResponse.json({ error: 'O MusicAPI informou que esta geração falhou.' }, { status: 422, headers: { 'X-Music-Task-State': 'failed' } })
        const clip=Array.isArray(result?.data)?result.data[0]:null
-       if(clip?.state==='failed')return fail('A geração MusicAPI falhou.',502)
+       if(clip?.state==='failed')return NextResponse.json({error:'O MusicAPI informou que esta geração falhou.'},{status:422,headers:{'X-Music-Task-State':'failed'}})
        if(!clip?.audio_url || clip.state === 'running')return NextResponse.json({pending:true},{status:202})
        const audioUrl=new URL(clip.audio_url)
        if(audioUrl.protocol!=='https:' || audioUrl.username || audioUrl.password || !['storage.googleapis.com', 'files.musicapi.ai'].includes(audioUrl.host))return fail('O endereço do áudio MusicAPI não é reconhecido.',502)
-       const audio=await fetch(audioUrl,{signal:AbortSignal.any([request.signal, AbortSignal.timeout(8000)]),redirect:'error'})
+       const audio=await fetch(audioUrl,{signal:AbortSignal.any([request.signal, AbortSignal.timeout(12000)]),redirect:'error'})
        if(!audio.ok)return fail('Não foi possível baixar a música gerada.',502)
-       return new Response(audio.body,{headers:{'Content-Type':audio.headers.get('content-type')?.startsWith('audio/') ? audio.headers.get('content-type')! : (audioUrl.pathname.endsWith('.mp3') ? 'audio/mpeg' : 'audio/mp4'),'Cache-Control':'no-store'}})
+       const bytes = await audio.arrayBuffer()
+       return new Response(bytes,{headers:{'Content-Type':audio.headers.get('content-type')?.startsWith('audio/') ? audio.headers.get('content-type')! : (audioUrl.pathname.endsWith('.mp3') ? 'audio/mpeg' : 'audio/mp4'),'Cache-Control':'no-store'}})
      }
 
+     return streamMusicSubmission(async submissionRequestSignal => {
      const {data:accounts,error}=await storageAdmin().from('user_api_credentials').select('provider').eq('user_id',user.id).or('provider.eq.musicapi,provider.like.musicapi:%').order('provider')
      if(error)return fail('Não foi possível consultar as contas MusicAPI.',503)
      let taskId='', selectedAccount=''
      for(const candidate of [...new Set([data.account,...accounts.map(row=>String(row.provider)), 'musicapi'])]){
        const credential=await effectiveApiKey(user.id,candidate,user.isAdmin)
        if(!credential)continue
-       const submissionSignal = AbortSignal.any([request.signal, AbortSignal.timeout(20000)])
+       const submissionSignal = AbortSignal.any([submissionRequestSignal, AbortSignal.timeout(60000)])
        const response=await fetch(api+'/producer/create',{method:'POST',headers:{Authorization:'Bearer '+credential,'Content-Type':'application/json'},body:JSON.stringify({task_type:'create_music',sound:'instrumental, no vocals. '+data.prompt,lyrics:'',length:data.seconds}),signal:submissionSignal})
        const result=await response.json().catch(()=>null)
        if(response.ok && result?.task_id){taskId=result.task_id;selectedAccount=candidate;break}
@@ -83,6 +88,7 @@ export async function POST(request: Request) {
      }
      if(!taskId)return fail('Nenhuma conta MusicAPI possui créditos suficientes.',402)
      return NextResponse.json({ taskId, account: selectedAccount }, { status: 202 })
+     }, request.signal)
    }
    if(data.action==='music-status')return fail('Provedor inválido.',400)
    if(data.account.split(':')[0]==='daydream'){
@@ -189,6 +195,9 @@ export async function POST(request: Request) {
  } catch (cause) {
    const name = cause instanceof Error ? cause.name : 'UnknownError'
    console.error('music service request failed', { action: parsed.data.action, provider: parsed.data.account.split(':')[0], name })
+   if (parsed.data.action === 'music-status' && !request.signal.aborted && ['TimeoutError', 'AbortError', 'TypeError'].includes(name)) {
+     return NextResponse.json({ pending: true }, { status: 202 })
+   }
    if (name === 'TimeoutError' || name === 'AbortError') {
      return fail('A consulta ao serviço de música excedeu o tempo de espera. Se já iniciou uma geração, confira o histórico no provedor antes de repetir.', 504)
    }
