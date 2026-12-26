@@ -22,10 +22,10 @@ const baseProviders = [
 
 export default function ApiKeysPage() {
   const [keys, setKeys] = useState<KeyStatus[]>([])
-  const [draftAccount, setDraftAccount] = useState('')
+  const [newAccountKey, setNewAccountKey] = useState('')
   const [accountName, setAccountName] = useState('')
   const [accountProvider, setAccountProvider] = useState('google')
-  const extraIds = [...new Set([...keys.map(k => k.provider), draftAccount].filter(id => id.includes(':')))]
+  const extraIds = [...new Set(keys.map(k => k.provider).filter(id => id.includes(':')))]
   const providers = [...baseProviders, ...extraIds.map(id => {
     const base = baseProviders.find(p => p.id === id.split(':')[0])!
     return { ...base, id, title: base.title + ' · ' + id.split(':')[1] }
@@ -123,7 +123,6 @@ export default function ApiKeysPage() {
       if (!response.ok) throw Error(data.error)
       setValues(old => ({ ...old, [provider]: '' }))
       setEditing(old => ({ ...old, [provider]: false }))
-      if (provider === draftAccount) setDraftAccount('')
       await load()
       toast.success(remove ? 'Chave pessoal removida.' : 'Chave salva com segurança.')
     } catch (cause) {
@@ -135,18 +134,34 @@ export default function ApiKeysPage() {
     <Link href={returnTo} className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-primary"><ArrowLeft className="h-4 w-4" />{returnTo.startsWith('/project/') ? 'Voltar à edição' : 'Voltar aos projetos'}</Link>
     <header><p className="eyebrow">Configurações da conta</p><h1 className="mt-2 font-display text-3xl font-bold">Suas chaves de API</h1><p className="mt-3 text-muted-foreground">Gerencie as chaves usadas pelos serviços de inteligência artificial nos seus projetos.</p></header>
     {error && <div role="alert" className="rounded-lg border border-destructive p-4 text-sm"><p>{error}</p><Button variant="outline" className="mt-3" onClick={() => { setLoading(true); void load().catch(e => setError(e.message)).finally(() => setLoading(false)) }}>Tentar novamente</Button></div>}
-    <form className="flex flex-wrap items-center gap-2" onSubmit={event => {
+    <form className="flex flex-wrap items-center gap-2" onSubmit={async event => {
       event.preventDefault()
-      const id = accountProvider + ':' + accountName.trim()
-      if (keys.some(k => k.provider === id)) { toast.error('Esta conta já existe.'); return }
-      const group = document.getElementById('service-' + accountProvider) as HTMLDetailsElement | null
-      if (group) group.open = true
-      setDraftAccount(id)
-      setAccountName('')
+      const provider = accountProvider + ':' + accountName.trim()
+      if (!/^(google|elevenlabs|daydream|musicapi):[A-Za-z0-9_@.+-]{1,128}$/.test(provider)) { toast.error('Informe um nome de conta válido.'); return }
+      if (keys.some(k => k.provider === provider)) { toast.error('Esta conta já existe.'); return }
+      if (busy !== null) return
+      setBusy(provider)
+      try {
+        const response = await fetch('/api/settings/api-keys', {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ provider, key: newAccountKey.trim() }),
+        })
+        const data = await response.json()
+        if (!response.ok) throw Error(data.error || 'Não foi possível adicionar a conta.')
+        setNewAccountKey('')
+        setAccountName('')
+        await load()
+        const group = document.getElementById('service-' + accountProvider) as HTMLDetailsElement | null
+        if (group) group.open = true
+        toast.success('Conta adicionada com a chave salva.')
+      } catch (cause) {
+        toast.error(cause instanceof Error ? cause.message : 'Não foi possível adicionar a conta.')
+      } finally { setBusy(null) }
     }}>
-      <select aria-label="Provedor da nova conta" value={accountProvider} onChange={e => setAccountProvider(e.target.value)}><option value="google">Google · Gemini e Lyria</option><option value="elevenlabs">ElevenLabs</option><option value="daydream">Daydream</option><option value="musicapi">MusicAPI</option></select>
-      <input required pattern="[A-Za-z0-9_@.+\-]{1,128}" placeholder="Nome da conta" aria-label="Nome da conta" value={accountName} onChange={e => setAccountName(e.target.value)} />
-      <Button type="submit" variant="outline">Adicionar conta</Button>
+      <select aria-label="Provedor da nova conta" value={accountProvider} disabled={busy !== null} onChange={e => setAccountProvider(e.target.value)}><option value="google">Google · Gemini e Lyria</option><option value="elevenlabs">ElevenLabs</option><option value="daydream">Daydream</option><option value="musicapi">MusicAPI</option></select>
+      <input required maxLength={128} placeholder="Nome da conta" aria-label="Nome da conta" value={accountName} disabled={busy !== null} onChange={e => setAccountName(e.target.value)} />
+      <input required type="password" autoComplete="new-password" minLength={20} maxLength={1024} placeholder="Chave de API da nova conta" aria-label="Chave de API da nova conta" value={newAccountKey} disabled={busy !== null} onChange={e => setNewAccountKey(e.target.value)} />
+      <Button type="submit" variant="outline" disabled={loading || busy !== null || !!error || newAccountKey.trim().length < 20}>Adicionar conta</Button>
     </form>
     {baseProviders.map(service => (
       <details key={service.id} id={'service-' + service.id} className="rounded-xl border border-border bg-surface-1">
