@@ -1,3 +1,4 @@
+import { isAllowedOrigin } from '@/lib/requestOrigin'
 import {NextResponse} from 'next/server'
 import {z} from 'zod'
 import {createClient} from '@/lib/supabase/server'
@@ -29,7 +30,7 @@ export async function GET(){
 export async function POST(request: Request) {
  const headers = { 'Cache-Control': 'private, no-store', Pragma: 'no-cache' }
  const fail = (error: string, status: number) => NextResponse.json({ error }, { status, headers })
- if (request.headers.get('origin') !== new URL(request.url).origin) return fail('Origem inválida.', 403)
+ if (!isAllowedOrigin(request)) return fail('Origem inválida.', 403)
  const user = await account()
  if (!user?.email) return fail('Acesso não autorizado.', 401)
  const input = z.object({ provider, password: z.string().min(1).max(1024) }).safeParse(await request.json().catch(() => null))
@@ -49,7 +50,7 @@ export async function POST(request: Request) {
  }
 }
 async function mutate(request:Request,remove:boolean){
- if(request.headers.get('origin')!==new URL(request.url).origin)return NextResponse.json({error:'Origem inválida.'},{status:403})
+ if(!isAllowedOrigin(request))return NextResponse.json({error:'Origem inválida.'},{status:403})
  const user=await account();if(!user)return NextResponse.json({error:'Acesso não autorizado.'},{status:401})
  const parsed=z.object({provider,key:z.string().trim().min(20).max(1024).regex(/^\S+$/).optional()}).safeParse(await request.json().catch(()=>null))
  if(!parsed.success||(!remove&&!parsed.data.key))return NextResponse.json({error:'Confira o provedor e informe uma chave válida.'},{status:400})
