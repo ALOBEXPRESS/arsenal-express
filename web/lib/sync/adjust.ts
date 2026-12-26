@@ -112,7 +112,7 @@ export function adjustStyle(list: AdjustClip[], height = 1080) {
     /** tint layer (mix-blend overlay) */
     tint: warm ? { color: warm > 0 ? '255,138,40' : '40,140,255', opacity: Math.abs(warm) * 0.32 } : null,
     vignette,
-    gradient: list.map(a => sceneEffectsBackground({ gradient: a.gradient })).filter(Boolean).reverse().join(',') || undefined,
+    gradient: list.map(a => sceneEffectsBackground({ gradient: a.gradient, gradients: a.gradients })).filter(Boolean).reverse().join(',') || undefined,
   }
 }
 

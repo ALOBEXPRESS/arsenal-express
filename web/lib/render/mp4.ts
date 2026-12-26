@@ -622,7 +622,7 @@ async function renderFrame(
     drawSceneEffects(ctx, width, height, { vignette: { enabled: true, intensity: 0.85 * look.vignette, softness: 0.45 / 0.85 } })
   }
   for (const layer of layers) {
-    if (layer.gradient?.enabled) drawSceneEffects(ctx, width, height, { gradient: layer.gradient })
+    if (layer.gradient?.enabled || layer.gradients?.length) drawSceneEffects(ctx, width, height, { gradient: layer.gradient, gradients: layer.gradients })
   }
   ctx.restore()
 

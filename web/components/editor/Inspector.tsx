@@ -1,4 +1,5 @@
 'use client'
+import type { GradientEffect } from '@/lib/sceneEffects'
 import {SCENE_FILTERS} from '@/lib/sceneFilters'
 
 
@@ -479,14 +480,7 @@ function InspectorSingle({ projectId, scenes, assets, narrationTrack, tracks, on
             <div className="grid grid-cols-2 gap-2">{SCENE_FILTERS.map(filter=><button type="button" key={filter.id} title={filter.description} aria-pressed={(scene.metadata?.scene_filter?.id||'none')===filter.id} onClick={()=>setMeta({scene_filter:{id:filter.id,intensity:scene.metadata?.scene_filter?.intensity??1}})} className={`rounded-md border px-2 py-2 text-xs transition-colors ${(scene.metadata?.scene_filter?.id||'none')===filter.id?'border-primary bg-primary/10 text-primary':'border-border bg-surface-0 text-muted-foreground hover:text-foreground'}`}>{filter.name}</button>)}</div>
             {scene.metadata?.scene_filter?.id&&scene.metadata.scene_filter.id!=='none'&&<PropSlider label="Intensidade do filtro" value={scene.metadata.scene_filter.intensity??1} min={0} max={1} step={.01} format={pct} onChange={v=>setMeta({scene_filter:{...scene.metadata.scene_filter,intensity:v}})}/>}
           </Group>
-          <Group title="Degradê">
-            <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={!!scene.metadata?.gradient?.enabled} onChange={e=>setMeta({gradient:{...scene.metadata?.gradient,enabled:e.target.checked}})}/>Ativar degradê</label>
-            {scene.metadata?.gradient?.enabled&&<div className="space-y-3">
-              <label className="block text-xs">Cor<input type="color" value={scene.metadata?.gradient?.color||'#000000'} onChange={e=>setMeta({gradient:{...scene.metadata?.gradient,color:e.target.value}})} className="mt-1 h-8 w-full rounded border border-border"/></label>
-              <label className="block text-xs">Direção<select className="mt-1 w-full rounded border border-border bg-surface-0 p-1.5" value={scene.metadata?.gradient?.direction||'bottom'} onChange={e=>setMeta({gradient:{...scene.metadata?.gradient,direction:e.target.value}})}><option value="bottom">Para baixo</option><option value="top">Para cima</option><option value="left">Para a esquerda</option><option value="right">Para a direita</option></select></label>
-              <PropSlider label="Intensidade" value={scene.metadata?.gradient?.intensity??.6} min={0} max={1} step={.01} format={pct} onChange={v=>setMeta({gradient:{...scene.metadata?.gradient,intensity:v}})}/>
-            </div>}
-          </Group>
+          <Group title="Degradê"><GradientControls gradient={scene.metadata?.gradient} gradients={scene.metadata?.gradients} onChange={setMeta} /></Group>
           <Group title="Vinheta">
             <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={!!scene.metadata?.vignette?.enabled} onChange={e=>setMeta({vignette:{...scene.metadata?.vignette,enabled:e.target.checked}})}/>Escurecer bordas</label>
             {scene.metadata?.vignette?.enabled&&<div className="space-y-3">
@@ -966,14 +960,7 @@ function InspectorSingle({ projectId, scenes, assets, narrationTrack, tracks, on
             <div className="grid grid-cols-2 gap-2">{SCENE_FILTERS.map(filter=><button type="button" key={filter.id} title={filter.description} aria-pressed={(a.scene_filter?.id||'none')===filter.id} onClick={()=>set({scene_filter:{id:filter.id,intensity:a.scene_filter?.intensity??1}})} className={`rounded-md border px-2 py-2 text-xs transition-colors ${(a.scene_filter?.id||'none')===filter.id?'border-primary bg-primary/10 text-primary':'border-border bg-surface-0 text-muted-foreground hover:text-foreground'}`}>{filter.name}</button>)}</div>
             {a.scene_filter?.id&&a.scene_filter.id!=='none'&&<PropSlider label="Intensidade do filtro" value={a.scene_filter.intensity??1} min={0} max={1} step={.01} format={pct} onChange={v=>set({scene_filter:{id:a.scene_filter?.id ?? 'none',intensity:v}})}/>}
           </Group>
-          <Group title="Degradê">
-            <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={!!a.gradient?.enabled} onChange={e=>set({gradient:{...a.gradient,enabled:e.target.checked}})}/>Ativar degradê</label>
-            {a.gradient?.enabled&&<div className="space-y-3">
-              <label className="block text-xs">Cor<input type="color" value={a.gradient?.color||'#000000'} onChange={e=>set({gradient:{...a.gradient,color:e.target.value}})} className="mt-1 h-8 w-full rounded border border-border"/></label>
-              <label className="block text-xs">Direção<select className="mt-1 w-full rounded border border-border bg-surface-0 p-1.5" value={a.gradient?.direction||'bottom'} onChange={e=>set({gradient:{...a.gradient,direction:e.target.value}})}><option value="bottom">Para baixo</option><option value="top">Para cima</option><option value="left">Para a esquerda</option><option value="right">Para a direita</option></select></label>
-              <PropSlider label="Intensidade" value={a.gradient?.intensity??.6} min={0} max={1} step={.01} format={pct} onChange={v=>set({gradient:{...a.gradient,intensity:v}})}/>
-            </div>}
-          </Group>
+          <Group title="Degradê"><GradientControls gradient={a.gradient} gradients={a.gradients} onChange={set} /></Group>
 
           <Group title="Ajustes">
             {ADJUST_FIELDS.map((f) => (
@@ -1134,4 +1121,36 @@ function SlowMotionControls({ speed, onChange }: { speed: number; onChange: (spe
       <p className="text-[10px] text-muted-foreground">A duração da cena acompanha a velocidade. A narração mantém o ritmo original.</p>
     </div>
   )
+}
+
+function GradientControls({ gradient, gradients = [], onChange }: {
+  gradient?: GradientEffect
+  gradients?: GradientEffect[]
+  onChange: (patch: { gradient?: GradientEffect; gradients?: GradientEffect[] }) => void
+}) {
+  function update(index: number, value: GradientEffect) {
+    if (index === 0) onChange({ gradient: value })
+    else onChange({ gradients: gradients.map((item, i) => i === index - 1 ? value : item) })
+  }
+
+  return <div className="space-y-3">
+    {[gradient ?? {}, ...gradients].map((item, index) => (
+      <div key={index} className="space-y-3 rounded-md border border-border p-2">
+        <label className="flex items-center gap-2 text-xs">
+          <input type="checkbox" checked={!!item.enabled} onChange={e => update(index, { ...item, enabled: e.target.checked })} />
+          {index === 0 ? 'Ativar degradê' : 'Degradê ' + (index + 1)}
+        </label>
+        {item.enabled && <>
+          <PropSlider label="Intensidade" value={item.intensity ?? .6} min={0} max={1} step={.01} format={pct} onChange={v => update(index, { ...item, intensity: v })} />
+          <label className="block text-xs">Direção<select className="mt-1 w-full rounded border border-border bg-surface-0 p-1.5" value={item.direction ?? 'bottom'} onChange={e => update(index, { ...item, direction: e.target.value })}>
+            <option value="bottom">Para baixo</option><option value="top">Para cima</option><option value="left">Para a esquerda</option><option value="right">Para a direita</option>
+          </select></label>
+          <PropSlider label="Posição inicial" value={item.start ?? 0} min={0} max={.99} step={.01} format={pct} onChange={v => update(index, { ...item, start: v })} />
+          <label className="block text-xs">Cor<input type="color" className="mt-1 h-8 w-full rounded border border-border" value={item.color ?? '#000000'} onChange={e => update(index, { ...item, color: e.target.value })} /></label>
+        </>}
+        {index > 0 && <button type="button" className="text-xs text-muted-foreground underline" onClick={() => onChange({ gradients: gradients.filter((_, i) => i !== index - 1) })}>Remover degradê {index + 1}</button>}
+      </div>
+    ))}
+    <button type="button" className="rounded-md border border-border px-2 py-1.5 text-xs" onClick={() => onChange({ gradients: [...gradients, { enabled: true, direction: (gradients.at(-1)?.direction ?? gradient?.direction ?? 'bottom') === 'top' ? 'bottom' : 'top', start: .5 }] })}>Adicionar degradê</button>
+  </div>
 }

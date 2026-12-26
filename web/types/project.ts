@@ -74,7 +74,8 @@ export interface AdjustClip {
   /** strength of the CapCut catalog filter, when the look has one (0..1) */
   filter_intensity?: number
   scene_filter?: { id: string; intensity: number }
-  gradient?: { enabled?: boolean; color?: string; direction?: string; intensity?: number }
+  gradient?: import('../lib/sceneEffects').GradientEffect
+  gradients?: import('../lib/sceneEffects').GradientEffect[]
 }
 
 /** Overlay layer. x/y/scale use CapCut units: x,y = fraction of HALF canvas (y up), scale 1 = fit canvas */
