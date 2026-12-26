@@ -1,3 +1,4 @@
+import { readApiJson } from './readApiJson'
 import type { TranscriptSegment } from './captions'
 export interface Transcript {
   language?: string
@@ -13,8 +14,7 @@ export function transcribeAsset(assetId: string, options: { language?: 'en' | 'p
   const request = fetch('/api/captions/transcribe', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ assetId, ...options }),
   }).then(async response => {
-    const data = await response.json()
-    if (!response.ok) throw Error(data.error || 'Falha ao analisar as falas.')
+    const data = await readApiJson(response, 'Falha ao analisar as falas')
     return data as Transcript
   }).finally(() => pending.delete(key))
   pending.set(key, request)

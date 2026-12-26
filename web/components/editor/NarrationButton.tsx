@@ -2,6 +2,7 @@
 
 import { waitForMusicTask, MusicTaskError, type MusicTask } from '@/lib/musicTask'
 
+import { readApiJson } from '@/lib/readApiJson'
 import { fitDaydreamPrompt } from '@/lib/musicPrompt'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
@@ -14,6 +15,13 @@ import { transcribeAsset } from '@/lib/transcription'
 import { narrationVoices } from '@/lib/narrationVoices'
 import type { TimedScene } from '@/lib/timeline'
 import type { NarrationSegment } from '@/types/project'
+
+async function requireNarrationAudio(response: Response) {
+  if (!response.ok) await readApiJson(response, 'Falha ao gerar a voz')
+  if (!response.headers.get('content-type')?.startsWith('audio/')) {
+    throw Error('O servidor não retornou o áudio da narração. Tente novamente.')
+  }
+}
 
 type Props = { onGenerated: (id: string) => void; projectId: string; sequenceId: string; tracks: Tracks; timeline: TimedScene[]; sequenceDuration: number }
 
@@ -50,7 +58,9 @@ export function NarrationButton({ onGenerated, projectId, sequenceId, tracks, ti
       return next
     })
   }
+  const [finaleOnly, setFinaleOnly] = useState(false)
   function show() {
+    setFinaleOnly(false)
     loadAccounts()
     let saved: Record<string, string> = {}
     try {
@@ -59,9 +69,7 @@ export function NarrationButton({ onGenerated, projectId, sequenceId, tracks, ti
     } catch {}
     setTexts(Object.fromEntries(timeline.map(t => {
       const script = t.scene.narration_text?.trim() || ''
-      const captions = tracks.overlays.filter(o => o.auto_caption && o.start >= t.start && o.start < t.start + t.duration)
-        .sort((a, b) => a.start - b.start).map(o => o.text_content).join(' ')
-      return [t.scene.id, typeof saved[t.scene.id] === 'string' ? saved[t.scene.id] : (captions || (/^cena\s*\d+$/i.test(script) ? '' : script))]
+      return [t.scene.id, typeof saved[t.scene.id] === 'string' ? saved[t.scene.id] : (/^cena\s*\d+$/i.test(script) ? '' : script)]
     })))
     setError('')
     setOpen(true)
@@ -102,8 +110,7 @@ export function NarrationButton({ onGenerated, projectId, sequenceId, tracks, ti
         if (!transcript.trim()) throw Error('Nenhuma fala encontrada para sugerir o encerramento.')
         setProgress(purpose === 'music' ? 'Sugerindo trilha…' : 'Escrevendo a situação final…')
         const response = await fetch('/api/narration/finale', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ purpose, transcript, duration: purpose === 'music' ? seconds : last.duration }), signal })
-        const data = await response.json()
-        if (!response.ok) throw Error(data.error)
+        const data = await readApiJson(response, 'Não foi possível preparar a sugestão')
         text = String(data.text)
         suggestions.current.set(key, text)
       }
@@ -113,11 +120,12 @@ export function NarrationButton({ onGenerated, projectId, sequenceId, tracks, ti
         return
       }
       saveDraft(last.scene.id, text)
+      setFinaleOnly(true)
       const audioKey = JSON.stringify([last.scene.id, account, voice, text])
       if (!prepared.current.has(audioKey) && !cache.current.has(audioKey)) {
         setProgress('Preparando a voz…')
         const response = await fetch('/api/narration/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ account, voice, text }), signal })
-        if (!response.ok) throw Error((await response.json()).error || 'Falha ao preparar a voz.')
+        await requireNarrationAudio(response)
         prepared.current.set(audioKey, await response.blob())
       }
     } catch (cause) {
@@ -143,6 +151,7 @@ export function NarrationButton({ onGenerated, projectId, sequenceId, tracks, ti
     setProgress('Gerando narração…')
     try {
       for (const [index, scene] of timeline.entries()) {
+        if (finaleOnly && index !== timeline.length - 1) continue
         const text = texts[scene.scene.id]?.trim()
         if (!text) continue
         ensureCurrent()
@@ -153,7 +162,7 @@ export function NarrationButton({ onGenerated, projectId, sequenceId, tracks, ti
           let audio = prepared.current.get(key)
           if (!audio) {
             const response = await fetch('/api/narration/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ account, voice, text }), signal })
-            if (!response.ok) throw Error((await response.json().catch(() => ({}))).error || 'Falha ao gerar a narração.')
+            await requireNarrationAudio(response)
             audio = await response.blob()
           }
           const file = new File([audio], `Narração - Cena ${index + 1} - ${voice}.${eleven ? 'mp3' : 'wav'}`, { type: audio.type })
@@ -336,11 +345,12 @@ export function NarrationButton({ onGenerated, projectId, sequenceId, tracks, ti
           <textarea className="rounded-md border bg-background p-2" rows={2} maxLength={600} disabled={!!progress} value={texts[scene.scene.id] || ''} onChange={e => saveDraft(scene.scene.id, e.target.value)}/>
         </label>)}
         <Button type="button" variant="outline" disabled={!!progress} onClick={()=>suggestFinale()}>Sugerir Narração de Situação Final</Button>
-        {tracks.narrationTrack.length > 0 && <p className="text-sm text-muted-foreground">A nova narração substituirá a faixa de narração desta sequência.</p>}
+        {tracks.narrationTrack.length > 0 && <p className="text-sm text-muted-foreground">As narrações já na timeline serão mantidas.</p>}
+        {finaleOnly && <p className="text-sm">Somente a última cena será gerada. <Button type="button" variant="ghost" disabled={!!progress} onClick={() => setFinaleOnly(false)}>Gerar todas as cenas preenchidas</Button></p>}
         {progress && open && <p role="status">Essa ação pode demorar alguns minutos. Aguarde.</p>}
         {error && <p role="alert" className="text-sm text-destructive">{error} <a className="underline" href="/settings/api-keys" target="_blank" rel="noreferrer">Chaves de API</a></p>}
-        <DialogFooter><Button disabled={!!progress || !timeline.some(t => texts[t.scene.id]?.trim())} onClick={generate}>
-          {progress || (tracks.narrationTrack.length ? 'Gerar e substituir narração' : 'Gerar e adicionar à timeline')}
+        <DialogFooter><Button disabled={!!progress || !(finaleOnly ? texts[timeline.at(-1)?.scene.id ?? '']?.trim() : timeline.some(t => texts[t.scene.id]?.trim()))} onClick={generate}>
+          {progress || (finaleOnly ? 'Adicionar narração final à timeline' : 'Gerar e adicionar à timeline')}
         </Button></DialogFooter>
       </DialogContent>
     </Dialog>

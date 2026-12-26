@@ -1,3 +1,4 @@
+import { readApiJson } from '@/lib/readApiJson'
 import { markArrival } from '@/lib/editor/arrivalMotion'
 import { markThumbnailReady } from '@/lib/editor/recoveredThumbnail'
 import { isNarrationFilename } from '@/lib/narrationFilename'
@@ -101,8 +102,7 @@ export function useUploadAsset() {
       const filePath = `${project_id}/${type}/${timestamp}-${storageSafeName(file.name)}`
 
       const initResponse = await fetch('/api/media/uploads', { signal, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ projectId: project_id, size: file.size, contentType: file.type || 'application/octet-stream' }) })
-      const upload = await initResponse.json()
-      if (!initResponse.ok) throw new Error(upload.error || 'Falha ao preparar upload')
+      const upload = await readApiJson(initResponse, 'Falha ao preparar o envio da mídia')
       const put = await fetch(upload.url, { signal, method: 'PUT', headers: { 'Content-Type': file.type || 'application/octet-stream' }, body: file })
       if (!put.ok) throw new Error('Falha ao enviar arquivo ao armazenamento.')
 
@@ -150,8 +150,7 @@ export function useUploadAsset() {
         kind: dbKind, filename: file.name, duration_seconds,
         metadata: { sequence_id: sequenceId, library_project_id: project_id, is_narration: type === 'audio' && (narration ?? isNarrationFilename(file.name)), mime_type: file.type, thumbnail, last_modified: file.lastModified, ...(dims || {}), original_type: type === 'asset' ? 'asset' : undefined }
       } }) })
-      const asset = await complete.json()
-      if (!complete.ok) throw new Error(asset.error || 'Falha ao registrar mídia')
+      const asset = await readApiJson(complete, 'Falha ao registrar a mídia')
       return asset as Asset
     },
     onSuccess: (data, input) => {
