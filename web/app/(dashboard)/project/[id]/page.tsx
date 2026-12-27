@@ -654,7 +654,8 @@ export default function ProjectPage({ params }: ProjectPageProps) {
             const end = () => { target.removeEventListener('pointermove', move); target.removeEventListener('pointerup', end); target.removeEventListener('pointercancel', end) }
             target.addEventListener('pointermove', move); target.addEventListener('pointerup', end); target.addEventListener('pointercancel', end)
           }}><span className="h-1 w-12 rounded bg-muted-foreground/40 group-hover:bg-primary" /></div>
-          <div className="flex-shrink-0 border-t border-border" style={{ height: timelineHeight }}>
+          {/* Keep sticky ruler, playhead and track labels below the expanded inspector. */}
+          <div className="relative isolate flex-shrink-0 border-t border-border" style={{ height: timelineHeight }}>
             <Timeline
               loadingMedia={loadingAssets}
               assemblyEntry={assemblyEntry}
