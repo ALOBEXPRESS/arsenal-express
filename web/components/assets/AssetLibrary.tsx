@@ -2,10 +2,9 @@
 
 import { gsap } from 'gsap'
 import { ContextMenu } from 'radix-ui'
-import JSZip from 'jszip'
 import type { PointerEvent } from 'react'
 import { loadAssetAudio } from '@/lib/audio/loadAssetAudio'
-import { audioBufferToWav } from '@/lib/audio/wav'
+import { audioBufferToWav, concatenateAudioBuffers } from '@/lib/audio/wav'
 import { usePlayhead } from '@/lib/stores/playhead'
 import { useState, useEffect, useLayoutEffect, useRef } from 'react'
 import { AudioLines, Clapperboard, Image as ImageIcon, Upload, Package, X, Trash2, Search } from 'lucide-react'
@@ -112,33 +111,28 @@ export function AssetLibrary({ onPreviewMedia, dynamicImport, showUpload, setSho
     const notice = toast.loading('Extraindo áudio…')
     try {
       const context = new OfflineAudioContext(2, 1, 48000)
-      const zip = batch ? new JSZip() : null
+      const clips: AudioBuffer[] = []
       const failures: string[] = []
-      let exported = 0
-      const download = (blob: Blob, filename: string) => {
-        const url = URL.createObjectURL(blob)
-        const link = document.createElement('a')
-        link.href = url
-        link.download = filename
-        link.click()
-        setTimeout(() => URL.revokeObjectURL(url), 1000)
-      }
-      for (const [index, asset] of targets.entries()) {
+      for (const asset of targets) {
         try {
           const audio = await loadAssetAudio(asset, context)
           if (!audio) throw new Error('Este clipe não contém uma faixa de áudio.')
-          const wav = audioBufferToWav(audio)
-          const name = asset.filename.replace(/[\\/]/g, '_').replace(/\.[^.]+$/, '') + '.wav'
-          if (zip) zip.file(`${String(index + 1).padStart(2, '0')} - ${name}`, wav)
-          else download(new Blob([wav], { type: 'audio/wav' }), name)
-          exported++
+          clips.push(audio)
         } catch (error) {
           if (!batch) throw error
           failures.push(asset.filename)
         }
       }
+      const exported = clips.length
       if (!exported) throw new Error('Nenhuma mídia selecionada tem áudio disponível para exportação.')
-      if (zip) download(await zip.generateAsync({ type: 'blob', compression: 'STORE' }), 'audios-selecionados.zip')
+      const audio = exported === 1 ? clips[0] : concatenateAudioBuffers(context, clips)
+      const wav = audioBufferToWav(audio)
+      const url = URL.createObjectURL(new Blob([wav], { type: 'audio/wav' }))
+      const link = document.createElement('a')
+      link.href = url
+      link.download = batch ? 'audios-selecionados.wav' : targets[0].filename.replace(/\.[^.]+$/, '') + '.wav'
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
       if (failures.length) {
         toast.warning(`${exported} áudio(s) exportado(s), ${failures.length} indisponível(is)`, { id: notice, description: failures.join(', ') })
       } else {

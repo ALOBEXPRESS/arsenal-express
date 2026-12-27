@@ -52,3 +52,20 @@ export function audioBufferToWav(buffer: AudioBuffer): ArrayBuffer {
 
   return arrayBuffer
 }
+/** Join decoded clips end-to-end at the decoding context's sample rate. */
+export function concatenateAudioBuffers(context: BaseAudioContext, clips: AudioBuffer[]): AudioBuffer {
+  const channels = Math.max(...clips.map(clip => clip.numberOfChannels))
+  const frames = clips.reduce((total, clip) => total + clip.length, 0)
+  const output = context.createBuffer(channels, frames, context.sampleRate)
+  let offset = 0
+  for (const clip of clips) {
+    for (let channel = 0; channel < channels; channel++) {
+      const source = clip.numberOfChannels === 1 ? 0 : channel
+      if (source < clip.numberOfChannels) {
+        output.getChannelData(channel).set(clip.getChannelData(source), offset)
+      }
+    }
+    offset += clip.length
+  }
+  return output
+}
