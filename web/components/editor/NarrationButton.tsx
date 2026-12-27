@@ -200,6 +200,7 @@ export function NarrationButton({ onGenerated, projectId, sequenceId, tracks, ti
   }
 
   const [musicOpen,setMusicOpen]=useState(false)
+  const [replaceMusic, setReplaceMusic] = useState(false)
   const [prompt,setPrompt]=useState('')
   const promptStorageKey = `syncexpress.musicPrompt.${projectId}.${sequenceId}`
   useEffect(() => {
@@ -273,12 +274,14 @@ export function NarrationButton({ onGenerated, projectId, sequenceId, tracks, ti
         duration: Math.min(length, end - index * length), volume: 0.2, speed: 1,
       }))
       const clipId = clips[0].id
-      tracks.replaceAudioParts([], clips)
+      controller.signal.throwIfAborted()
+      if (replaceMusic) tracks.replaceMusic(clips)
+      else tracks.replaceAudioParts([], clips)
       await tracks.flush(true)
       rememberMusicTask(null)
       setMusicOpen(false)
       onGenerated(`audio:${clipId}`)
-      toast.success('Música adicionada à faixa Áudio.')
+      toast.success(replaceMusic ? 'Música substituída na faixa Áudio.' : 'Música adicionada à faixa Áudio.')
     } catch (e) {
       if (e instanceof MusicTaskError && e.terminal) rememberMusicTask(null)
       if (!controller.signal.aborted) toast.error(e instanceof Error ? e.message : 'Falha ao gerar música.')
@@ -286,7 +289,7 @@ export function NarrationButton({ onGenerated, projectId, sequenceId, tracks, ti
     finally{job.current=null;setProgress('')}
   }
   return <>
-    <Button size="sm" variant="outline" disabled={!!progress} onClick={()=>{loadAccounts();setSeconds(Math.max(3, Math.min(60, Math.ceil(sequenceDuration) || 60)));setError('');setMusicOpen(true)}}>Adicionar música</Button>
+    <Button size="sm" variant="outline" disabled={!!progress} onClick={()=>{loadAccounts();setSeconds(Math.max(3, Math.min(60, Math.ceil(sequenceDuration) || 60)));setError('');setReplaceMusic(false);setMusicOpen(true)}}>Adicionar música</Button>
     <Dialog open={musicOpen} onOpenChange={value=>{if(!job.current)setMusicOpen(value)}}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader><DialogTitle>Adicionar música</DialogTitle><DialogDescription>Crie uma trilha instrumental para esta sequência.</DialogDescription></DialogHeader>
@@ -312,6 +315,14 @@ export function NarrationButton({ onGenerated, projectId, sequenceId, tracks, ti
           </div>
           <textarea id="music-description" className={fieldStyle+' min-h-24 resize-y'} maxLength={2000} value={prompt} onChange={e=>saveMusicPrompt(e.target.value)}/>
         </div>
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" checked={replaceMusic} disabled={!!progress}
+            onChange={event => setReplaceMusic(event.target.checked)} className="mt-1 accent-primary" />
+          <span>
+            Substituir música
+            <span className="block text-xs text-muted-foreground">Troca os clipes da faixa Áudio pela nova música.</span>
+          </span>
+        </label>
         {pendingMusicTask && <p className="text-sm text-muted-foreground">Pedido pendente em {pendingMusicTask.account.split(':')[1] || 'Conta padrão'}. Retome para acompanhar a mesma geração.</p>}
         {error && <p role="alert">{error}</p>}
         <div className="flex flex-wrap items-end justify-between gap-3 border-t border-border pt-4">
