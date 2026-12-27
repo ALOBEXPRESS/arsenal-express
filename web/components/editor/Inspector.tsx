@@ -1180,7 +1180,7 @@ function CinemaControls({ effects = [], onChange }: { effects?: CinemaEffect[]; 
     onChange(effects.map(effect => effect.id === id ? { ...effect, ...patch } : effect))
 
   return <div className="space-y-4">
-    {(['Cinema', 'Novela'] as const).map(collection => (
+    {[...new Set(CINEMA_EFFECTS.map(preset => preset.collection))].map(collection => (
       <div key={collection} className="space-y-2">
         <p className="text-xs font-semibold text-muted-foreground">{collection}</p>
         {CINEMA_EFFECTS.filter(preset => preset.collection === collection).map(preset => {

@@ -7,6 +7,10 @@ export const CINEMA_EFFECTS = [
   { id: 'reveal', name: 'Revelação dramática', collection: 'Novela' },
   { id: 'romance', name: 'Romance em contraluz', collection: 'Novela' },
   { id: 'focus', name: 'Mudança de foco', collection: 'Novela' },
+  { id: 'himalayan-gold', name: 'Picos dourados', collection: 'Mestre da Montanha' },
+  { id: 'valley-fog', name: 'Bruma do vale', collection: 'Mestre da Montanha' },
+  { id: 'mountain-snow', name: 'Neve de altitude', collection: 'Mestre da Montanha' },
+  { id: 'master-lamplight', name: 'À luz da lamparina', collection: 'Mestre da Montanha' },
 ] as const
 
 export interface CinemaEffect {
@@ -120,6 +124,50 @@ export function drawCinemaFrame(ctx: Context, media: CanvasImageSource, sourceWi
         glow.addColorStop(0, id === 'mist' ? `rgba(218,232,241,${strength * opacity})` : `rgba(255,160,67,${strength * opacity})`)
         glow.addColorStop(1, 'rgba(255,230,196,0)')
       }
+      ctx.fillStyle = glow
+      ctx.fillRect(0, 0, width, height)
+    }
+    if (id === 'himalayan-gold') {
+      const light = ctx.createLinearGradient(0, 0, 0, height)
+      light.addColorStop(0, `rgba(255,186,93,${strength * .48})`)
+      light.addColorStop(.55, 'rgba(255,218,155,0)')
+      light.addColorStop(1, `rgba(34,60,89,${strength * .23})`)
+      ctx.fillStyle = light
+      ctx.fillRect(0, 0, width, height)
+    }
+    if (id === 'valley-fog') {
+      for (let bank = 0; bank < 3; bank++) {
+        ctx.save()
+        ctx.translate(width * (.18 + bank * .33 + .13 * Math.sin(time * .32 + bank * 1.7)), height * (.77 + bank * .09))
+        ctx.scale(width * .65, height * (.14 + bank * .045))
+        const fog = ctx.createRadialGradient(0, 0, .08, 0, 0, 1)
+        fog.addColorStop(0, `rgba(194,214,229,${strength * (.16 + bank * .055)})`)
+        fog.addColorStop(1, 'rgba(194,214,229,0)')
+        ctx.fillStyle = fog
+        ctx.fillRect(-1, -1, 2, 2)
+        ctx.restore()
+      }
+    }
+    if (id === 'mountain-snow') {
+      ctx.fillStyle = '#eef6ff'
+      for (let flake = 0; flake < Math.round(85 * strength); flake++) {
+        const depth = (flake % 5) / 4
+        const x = (flake * .61803398875 + time * (.012 + depth * .022)) % 1
+        const y = (flake * .41421356237 + time * (.045 + depth * .12)) % 1
+        ctx.globalAlpha = .2 + depth * .42
+        ctx.beginPath()
+        ctx.arc(x * width, y * height, unit * (.0008 + depth * .0022), 0, Math.PI * 2)
+        ctx.fill()
+      }
+    }
+    if (id === 'master-lamplight') {
+      const x = width * .36
+      const y = height * .48
+      const glow = ctx.createRadialGradient(x, y, 0, x, y, Math.hypot(width, height) * .62)
+      const flicker = .88 + .07 * Math.sin(time * 6) + .05 * Math.sin(time * 11)
+      glow.addColorStop(0, `rgba(255,174,87,${strength * .34 * flicker})`)
+      glow.addColorStop(.58, 'rgba(255,174,87,0)')
+      glow.addColorStop(1, `rgba(25,14,14,${strength * .33})`)
       ctx.fillStyle = glow
       ctx.fillRect(0, 0, width, height)
     }
