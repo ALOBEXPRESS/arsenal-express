@@ -2,6 +2,8 @@
 
 import { gsap } from 'gsap'
 import { ContextMenu } from 'radix-ui'
+import JSZip from 'jszip'
+import type { PointerEvent } from 'react'
 import { loadAssetAudio } from '@/lib/audio/loadAssetAudio'
 import { audioBufferToWav } from '@/lib/audio/wav'
 import { usePlayhead } from '@/lib/stores/playhead'
@@ -69,21 +71,79 @@ export function AssetLibrary({ onPreviewMedia, dynamicImport, showUpload, setSho
   const [selectionMode, setSelectionMode] = useState(false)
   useEffect(() => { setSelected([]); setSelectionMode(false) }, [projectId, sequenceId])
   const toggle = (id: string) => setSelected(previous => previous.includes(id) ? previous.filter(x => x !== id) : [...previous, id])
-  const exportClipAudio = async (asset: Asset) => {
-    if (audioExporting.current) return
+  const dragStart = useRef<{ pointerId: number; x: number; y: number } | null>(null)
+  const [selectionBox, setSelectionBox] = useState<{ left: number; top: number; width: number; height: number } | null>(null)
+
+  const beginSelection = (event: PointerEvent<HTMLDivElement>) => {
+    if (!(event.ctrlKey || event.metaKey) || event.button !== 0) return
+    if (event.target instanceof Element && event.target.closest('button,input,a')) return
+    event.preventDefault()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    dragStart.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY }
+  }
+
+  const moveSelection = (event: PointerEvent<HTMLDivElement>, finished = false) => {
+    const start = dragStart.current
+    if (!start || start.pointerId !== event.pointerId) return
+    const left = Math.min(start.x, event.clientX)
+    const top = Math.min(start.y, event.clientY)
+    const right = Math.max(start.x, event.clientX)
+    const bottom = Math.max(start.y, event.clientY)
+    if (!finished) {
+      setSelectionBox({ left, top, width: right - left, height: bottom - top })
+      return
+    }
+    const ids = [...event.currentTarget.querySelectorAll<HTMLElement>('[data-library-id]')].flatMap(card => {
+      const rect = card.getBoundingClientRect()
+      const intersects = rect.right >= left && rect.left <= right && rect.bottom >= top && rect.top <= bottom
+      return intersects && card.dataset.libraryId ? [card.dataset.libraryId] : []
+    })
+    if (ids.length) {
+      setSelectionMode(true)
+      setSelected(previous => [...new Set([...previous, ...ids])])
+    }
+    dragStart.current = null
+    setSelectionBox(null)
+  }
+
+  const exportClipAudio = async (targets: Asset[], batch = false) => {
+    if (audioExporting.current || !targets.length) return
     audioExporting.current = true
-    const notice = toast.loading('Extraindo áudio do clipe…')
+    const notice = toast.loading('Extraindo áudio…')
     try {
       const context = new OfflineAudioContext(2, 1, 48000)
-      const audio = await loadAssetAudio(asset, context)
-      if (!audio) throw new Error('Este clipe não contém uma faixa de áudio.')
-      const url = URL.createObjectURL(new Blob([audioBufferToWav(audio)], { type: 'audio/wav' }))
-      const link = document.createElement('a')
-      link.href = url
-      link.download = `${asset.filename.replace(/\.[^.]+$/, '')}.wav`
-      link.click()
-      setTimeout(() => URL.revokeObjectURL(url), 1000)
-      toast.success('Áudio exportado', { id: notice })
+      const zip = batch ? new JSZip() : null
+      const failures: string[] = []
+      let exported = 0
+      const download = (blob: Blob, filename: string) => {
+        const url = URL.createObjectURL(blob)
+        const link = document.createElement('a')
+        link.href = url
+        link.download = filename
+        link.click()
+        setTimeout(() => URL.revokeObjectURL(url), 1000)
+      }
+      for (const [index, asset] of targets.entries()) {
+        try {
+          const audio = await loadAssetAudio(asset, context)
+          if (!audio) throw new Error('Este clipe não contém uma faixa de áudio.')
+          const wav = audioBufferToWav(audio)
+          const name = asset.filename.replace(/[\\/]/g, '_').replace(/\.[^.]+$/, '') + '.wav'
+          if (zip) zip.file(`${String(index + 1).padStart(2, '0')} - ${name}`, wav)
+          else download(new Blob([wav], { type: 'audio/wav' }), name)
+          exported++
+        } catch (error) {
+          if (!batch) throw error
+          failures.push(asset.filename)
+        }
+      }
+      if (!exported) throw new Error('Nenhuma mídia selecionada tem áudio disponível para exportação.')
+      if (zip) download(await zip.generateAsync({ type: 'blob', compression: 'STORE' }), 'audios-selecionados.zip')
+      if (failures.length) {
+        toast.warning(`${exported} áudio(s) exportado(s), ${failures.length} indisponível(is)`, { id: notice, description: failures.join(', ') })
+      } else {
+        toast.success(batch ? `${exported} áudio(s) exportado(s)` : 'Áudio exportado', { id: notice })
+      }
     } catch (error) {
       toast.error('Erro ao exportar áudio', { id: notice, description: error instanceof Error ? error.message : undefined })
     } finally {
@@ -174,6 +234,7 @@ export function AssetLibrary({ onPreviewMedia, dynamicImport, showUpload, setSho
   const normalizeSearch = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[_-]+/g, ' ')
   const searchTerms = normalizeSearch(search).trim().split(/\s+/).filter(Boolean)
   const filtered = sorted.filter(asset => (activeTab === 'all' || asset.type === activeTab) && searchTerms.every(term => normalizeSearch(asset.filename).includes(term)))
+  const selectedAudioMedia = sorted.filter(asset => selected.includes(asset.id) && (asset.type === 'video' || asset.type === 'audio'))
   const favoriteLayout = useRef<{ id: string; before: boolean; filter: string; positions: Map<HTMLElement, DOMRect> } | null>(null)
   const filterKey = JSON.stringify([projectId, sequenceId, activeTab, search])
   function captureFavoriteLayout(asset: Asset) {
@@ -300,6 +361,8 @@ export function AssetLibrary({ onPreviewMedia, dynamicImport, showUpload, setSho
 
         {selectionMode && <div className="flex flex-wrap items-center gap-2 text-xs">
           <button type="button" onClick={() => setSelected(filtered.map(a => a.id))} disabled={!filtered.length}>Selecionar tudo</button>
+          {selectedAudioMedia.length > 0 && <button type="button" className="text-primary"
+            onClick={() => void exportClipAudio(selectedAudioMedia, true)}>Exportar áudio selecionados</button>}
           {selected.length > 0 && <><button type="button" onClick={() => setSelected([])}>Limpar seleção</button><button type="button" disabled={deleteAsset.isPending} className="text-destructive" onClick={async () => {
             const targets = sorted.filter(a => selected.includes(a.id))
             if (!targets.length) return
@@ -406,7 +469,13 @@ export function AssetLibrary({ onPreviewMedia, dynamicImport, showUpload, setSho
             {search.trim() ? 'Tente outro nome ou outra categoria.' : 'Suba clipes e a narração acima.'}
           </div>
         ) : (
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(120px,1fr))] gap-2">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(120px,1fr))] gap-2"
+            onPointerDown={beginSelection}
+            onDragStartCapture={event => { if (dragStart.current) event.preventDefault() }}
+            onPointerMove={event => moveSelection(event)}
+            onPointerUp={event => moveSelection(event, true)}
+            onLostPointerCapture={() => { dragStart.current = null; setSelectionBox(null) }}>
+            {selectionBox && <div aria-hidden="true" className="pointer-events-none fixed z-40 border border-brand-cyan bg-brand-cyan/15" style={selectionBox} />}
             {filtered.map((asset) => (
               <ContextMenu.Root key={asset.id}>
               <ContextMenu.Trigger asChild disabled={asset.type !== 'video'}>
@@ -417,7 +486,9 @@ export function AssetLibrary({ onPreviewMedia, dynamicImport, showUpload, setSho
               </ContextMenu.Trigger>
               {asset.type === 'video' && <ContextMenu.Portal>
                 <ContextMenu.Content className="z-50 min-w-48 rounded-lg border border-border bg-surface-1 p-1 shadow-xl">
-                  <ContextMenu.Item className={mediaMenuItem} onSelect={() => void exportClipAudio(asset)}>Exportar áudio</ContextMenu.Item>
+                  <ContextMenu.Item className={mediaMenuItem} onSelect={() => void exportClipAudio([asset])}>Exportar áudio</ContextMenu.Item>
+                  {selectedAudioMedia.length > 0 && <ContextMenu.Item className={mediaMenuItem}
+                    onSelect={() => void exportClipAudio(selectedAudioMedia, true)}>Exportar áudio selecionados</ContextMenu.Item>}
                   <ContextMenu.Item className={mediaMenuItem} onSelect={() => {
                     setSelectionMode(true)
                     setSelected(previous => previous.includes(asset.id) ? previous : [...previous, asset.id])
