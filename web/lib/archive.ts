@@ -1,9 +1,11 @@
 import JSZip from 'jszip'
 import { compareMediaNames } from './mediaOrder'
 
-const MAX_FILE = 50 * 1024 * 1024
-const MAX_TOTAL = 500 * 1024 * 1024
+import { MAX_MEDIA_UPLOAD, MAX_MEDIA_UPLOAD_BY_TYPE, MIB } from './storage/uploadLimits'
+
+const MAX_TOTAL = 500 * MIB
 const mime = (name: string) => /\.mp4$/i.test(name) ? 'video/mp4' : /\.webm$/i.test(name) ? 'video/webm' : /\.mov$/i.test(name) ? 'video/quicktime' : /\.jpe?g$/i.test(name) ? 'image/jpeg' : /\.png$/i.test(name) ? 'image/png' : /\.webp$/i.test(name) ? 'image/webp' : ''
+const entryLimit = (name: string) => mime(name).startsWith('image/') ? MAX_MEDIA_UPLOAD_BY_TYPE.image : MAX_MEDIA_UPLOAD
 const filename = (name: string) => name.split(/[\\/]/).pop() || name
 
 /** Extract supported videos and images in memory, preserving archive modification timestamps. */
@@ -19,7 +21,7 @@ export async function extractMediaArchive(archive: File): Promise<File[]> {
     const headers = [...extractor.getFileList().fileHeaders]
     const selected = headers.filter(h => !h.flags.directory && mime(h.name))
     if (selected.some(h => h.flags.encrypted)) throw new Error('Arquivos protegidos por senha não são suportados.')
-    if (selected.some(h => h.unpSize > MAX_FILE) || selected.reduce((n, h) => n + h.unpSize, 0) > MAX_TOTAL) throw new Error('Arquivo acima de 50 MB ou conteúdo acima de 500 MB.')
+    if (selected.some(h => h.unpSize > entryLimit(h.name)) || selected.reduce((n, h) => n + h.unpSize, 0) > MAX_TOTAL) throw new Error('Conteúdo acima do limite de 250 MB por vídeo, 10 MB por imagem ou 500 MB no total.')
     if (selected.length) {
       for (const entry of extractor.extract({ files: selected.map(h => h.name) }).files) {
         if (!entry.extraction) continue
@@ -34,7 +36,7 @@ export async function extractMediaArchive(archive: File): Promise<File[]> {
     let total = 0
     for (const entry of entries) {
       const size = (entry as unknown as { _data?: { uncompressedSize?: number } })._data?.uncompressedSize
-      if (size == null || size > MAX_FILE || (total += size) > MAX_TOTAL) throw new Error('Arquivo acima de 50 MB ou conteúdo acima de 500 MB.')
+      if (size == null || size > entryLimit(entry.name) || (total += size) > MAX_TOTAL) throw new Error('Conteúdo acima do limite de 250 MB por vídeo, 10 MB por imagem ou 500 MB no total.')
       const bytes = await entry.async('arraybuffer')
       result.push(new File([bytes], filename(entry.name), { type: mime(entry.name), lastModified: entry.date?.getTime() || archive.lastModified }))
     }

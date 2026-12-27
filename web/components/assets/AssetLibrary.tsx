@@ -1,5 +1,6 @@
 'use client'
 
+import { MAX_MEDIA_UPLOAD_BY_TYPE, MIB } from '@/lib/storage/uploadLimits'
 import { gsap } from 'gsap'
 import { ContextMenu } from 'radix-ui'
 import type { PointerEvent } from 'react'
@@ -284,7 +285,10 @@ export function AssetLibrary({ onPreviewMedia, dynamicImport, showUpload, setSho
         const inferred=types[original.name.split('.').pop()?.toLowerCase()||'']
         const type:AssetType|undefined=original.type.startsWith('video/')?'video':original.type.startsWith('audio/')?'audio':original.type.startsWith('image/')?'image':inferred?.[0]
         if(!type){toast.error(`Formato não suportado: ${original.name}`);continue}
-        if(original.size>(type==='image'?10:50)*1024*1024){toast.error(`Arquivo muito grande: ${original.name}`);continue}
+        if (original.size > MAX_MEDIA_UPLOAD_BY_TYPE[type]) {
+          toast.error(`${original.name} excede ${MAX_MEDIA_UPLOAD_BY_TYPE[type] / MIB} MB.`)
+          continue
+        }
         const file=original.type?original:new File([original],original.name,{type:inferred?.[1]||'',lastModified:original.lastModified})
         toast.loading(`Importando ${imported+1}/${files.length}: ${file.name}`,{id:toastId})
         try{

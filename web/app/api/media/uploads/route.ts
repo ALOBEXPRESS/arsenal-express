@@ -1,3 +1,4 @@
+import { MAX_MEDIA_UPLOAD, MIB } from '@/lib/storage/uploadLimits'
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { storageAdmin } from '@/lib/storage/admin'
@@ -10,7 +11,8 @@ export async function POST(request: Request) {
   if (!user) return NextResponse.json({ error: 'Não autenticado' }, { status: 401 })
   try {
     const body = await request.json()
-    if (typeof body.projectId !== 'string' || !Number.isSafeInteger(body.size) || body.size <= 0 || body.size > 500000000 || typeof body.contentType !== 'string' || body.contentType.length > 150) return NextResponse.json({ error: 'Arquivo inválido' }, { status: 400 })
+    if (typeof body.projectId !== 'string' || !Number.isSafeInteger(body.size) || body.size <= 0 || typeof body.contentType !== 'string' || body.contentType.length > 150) return NextResponse.json({ error: 'Arquivo inválido' }, { status: 400 })
+    if (body.size > MAX_MEDIA_UPLOAD) return NextResponse.json({ error: `Arquivo acima de ${MAX_MEDIA_UPLOAD / MIB} MB.` }, { status: 413 })
     const { data: project } = await supabase.from('projects').select('id').eq('id', body.projectId).eq('user_id', user.id).single()
     if (!project) return NextResponse.json({ error: 'Projeto não encontrado' }, { status: 404 })
     await cleanupStorage()

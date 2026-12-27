@@ -1,5 +1,6 @@
 'use client'
 
+import { MAX_MEDIA_UPLOAD_BY_TYPE as MAX_SIZES, MIB } from '@/lib/storage/uploadLimits'
 import { useCallback, useState, useRef, useEffect } from 'react'
 import { toast } from 'sonner'
 import { extractMediaArchive } from '@/lib/archive'
@@ -22,13 +23,6 @@ const ACCEPT_TYPES: Record<AssetType, string> = {
   audio: 'audio/mpeg,audio/wav,audio/x-m4a',
   image: 'image/jpeg,image/png,image/webp',
   asset: 'image/gif,image/jpeg,image/jpg,video/quicktime,application/json,.lottie,.json,image/png,image/svg+xml',
-}
-
-const MAX_SIZES: Record<AssetType, number> = {
-  video: 50 * 1024 * 1024, // 50MB (limite do Supabase Free tier)
-  audio: 50 * 1024 * 1024, // 50MB (limite do Supabase Free tier)
-  image: 10 * 1024 * 1024, // 10MB
-  asset: 50 * 1024 * 1024, // 50MB
 }
 
 export function AssetUpload({ projectId, type, onUpload, onArchive, onVideoSequence, onComplete, onBatchEnd, allowNarrationReplacement }: AssetUploadProps) {
@@ -77,7 +71,7 @@ export function AssetUpload({ projectId, type, onUpload, onArchive, onVideoSeque
         const { file, mediaType } = expanded[i]
         const acceptTypes = ACCEPT_TYPES[mediaType].split(',')
         if (!acceptTypes.some((t) => file.type.match(t))) badType.push(file.name)
-        else if (file.size > MAX_SIZES[mediaType]) tooBig.push(`${file.name} (${MAX_SIZES[mediaType] / (1024 * 1024)} MB)`)
+        else if (file.size > MAX_SIZES[mediaType]) tooBig.push(`${file.name} (${MAX_SIZES[mediaType] / MIB} MB)`)
         else validFiles.push(expanded[i])
       }
       if (badType.length) toast.error(`${badType.length} arquivo(s) com formato não suportado`, { description: badType.join('\n') })
@@ -234,7 +228,7 @@ export function AssetUpload({ projectId, type, onUpload, onArchive, onVideoSeque
               Arraste aqui ou clique pra escolher
             </p>
             <p className="text-xs text-muted-foreground">
-              {type === 'video' ? 'Vídeos ou arquivo ZIP/RAR · ' : replaceNarration ? 'Um arquivo · ' : 'Vários arquivos · '}até {MAX_SIZES[type] / (1024 * 1024)}MB por arquivo
+              {type === 'video' ? 'Vídeos ou arquivo ZIP/RAR · ' : replaceNarration ? 'Um arquivo · ' : 'Vários arquivos · '}até {MAX_SIZES[type] / MIB} MB por arquivo
             </p>
           </div>
         )}
