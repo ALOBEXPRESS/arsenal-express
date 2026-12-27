@@ -8,10 +8,11 @@ import type { AssetType } from '@/types/project'
 interface AssetUploadProps {
   projectId: string
   type: AssetType
-  onUpload: (file: File, type: AssetType, signal?: AbortSignal, sequenceId?: string) => Promise<void>
+  onUpload: (file: File, type: AssetType, signal?: AbortSignal, sequenceId?: string, replaceNarration?: boolean) => Promise<void>
   onArchive?: (name: string, index: number) => Promise<string>
   onVideoSequence?: (name: string) => Promise<string>
   /** Called once after the whole batch finishes */
+  allowNarrationReplacement?: boolean
   onBatchEnd: () => void
   onComplete?: () => void
 }
@@ -30,17 +31,22 @@ const MAX_SIZES: Record<AssetType, number> = {
   asset: 50 * 1024 * 1024, // 50MB
 }
 
-export function AssetUpload({ projectId, type, onUpload, onArchive, onVideoSequence, onComplete, onBatchEnd }: AssetUploadProps) {
+export function AssetUpload({ projectId, type, onUpload, onArchive, onVideoSequence, onComplete, onBatchEnd, allowNarrationReplacement }: AssetUploadProps) {
   const controller = useRef<AbortController | null>(null)
   useEffect(() => () => controller.current?.abort(), [])
   const [uploading, setUploading] = useState(false)
   const [uploadCount, setUploadCount] = useState({ current: 0, total: 0 })
   const [dragActive, setDragActive] = useState(false)
+  const [replaceNarration, setReplaceNarration] = useState(false)
   const [separateVideos, setSeparateVideos] = useState(false)
 
   const handleFiles = useCallback(
     async (files: FileList) => {
       if (controller.current && !controller.current.signal.aborted) return
+      if (replaceNarration && files.length !== 1) {
+        toast.error('Escolha um único áudio para substituir a narração.')
+        return
+      }
       const batch = new AbortController()
       controller.current = batch
       
@@ -101,7 +107,7 @@ export function AssetUpload({ projectId, type, onUpload, onArchive, onVideoSeque
             if (batch.signal.aborted) return
             const target = archive === undefined && separateVideos && onVideoSequence ? await onVideoSequence(file.name) : archive === undefined ? undefined : targets.get(archive)
             if (target) deferred = true
-            await onUpload(file, mediaType, batch.signal, target)
+            await onUpload(file, mediaType, batch.signal, target, replaceNarration)
           } catch (error) {
             if (batch.signal.aborted) return
             console.error(`Upload failed for ${file.name}:`, error)
@@ -130,7 +136,7 @@ export function AssetUpload({ projectId, type, onUpload, onArchive, onVideoSeque
         onComplete?.()
       }
     },
-    [type, onUpload, onArchive, onVideoSequence, onComplete, onBatchEnd, separateVideos]
+    [type, onUpload, onArchive, onVideoSequence, onComplete, onBatchEnd, separateVideos, replaceNarration]
   )
 
   const handleDrop = useCallback(
@@ -166,6 +172,17 @@ export function AssetUpload({ projectId, type, onUpload, onArchive, onVideoSeque
   )
 
   return (
+    <>
+    {type === 'audio' && allowNarrationReplacement && (
+      <label className="mb-4 flex items-start gap-2 text-sm">
+        <input type="checkbox" checked={replaceNarration} disabled={uploading}
+          onChange={event => setReplaceNarration(event.target.checked)} className="mt-1 accent-primary" />
+        <span>
+          Substituir narração
+          <span className="block text-xs text-muted-foreground">Troca a narração desta sequência por um único arquivo, a partir de 0:00.</span>
+        </span>
+      </label>
+    )}
     <div
       className={`relative border-2 border-dashed rounded-xl p-8 text-center transition-colors ${
         dragActive
@@ -184,7 +201,7 @@ export function AssetUpload({ projectId, type, onUpload, onArchive, onVideoSeque
         accept={type === 'video' ? `${ACCEPT_TYPES[type]},.zip,.rar` : ACCEPT_TYPES[type]}
         onChange={handleChange}
         disabled={uploading}
-        multiple
+        multiple={!replaceNarration}
       />
 
       <label
@@ -217,11 +234,12 @@ export function AssetUpload({ projectId, type, onUpload, onArchive, onVideoSeque
               Arraste aqui ou clique pra escolher
             </p>
             <p className="text-xs text-muted-foreground">
-              {type === 'video' ? 'Vídeos ou arquivo ZIP/RAR · ' : 'Vários arquivos · '}até {MAX_SIZES[type] / (1024 * 1024)}MB por arquivo
+              {type === 'video' ? 'Vídeos ou arquivo ZIP/RAR · ' : replaceNarration ? 'Um arquivo · ' : 'Vários arquivos · '}até {MAX_SIZES[type] / (1024 * 1024)}MB por arquivo
             </p>
           </div>
         )}
       </label>
     </div>
+    </>
   )
 }

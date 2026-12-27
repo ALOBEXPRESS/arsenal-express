@@ -487,7 +487,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                 const sequence = await tracks.prepareArchive(name, index)
                 setOpenSequenceIds(ids => ids.includes(sequence) ? ids : [...ids, sequence])
                 return sequence
-              }} projectId={id} sequenceId={subId} referencedAssetIds={sequenceAssetIds(tracks.sub, subScenes)} onNarrationAsset={asset => tracks.appendNarration(asset)} onSelectAsset={(a) => select({ kind: 'asset', id: a.id })} />
+              }} projectId={id} sequenceId={subId} referencedAssetIds={sequenceAssetIds(tracks.sub, subScenes)} onNarrationAsset={asset => tracks.appendNarration(asset)} onReplaceNarration={async asset => { tracks.setNarration([asset]); await tracks.flush(true); seek(0); setMonitorTab('sequence') }} onSelectAsset={(a) => select({ kind: 'asset', id: a.id })} />
             ) : (
               <SoundEffectsLibrary projectId={id} />
             )}

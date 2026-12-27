@@ -32,6 +32,7 @@ interface AssetLibraryProps {
   sequenceId?: string
   referencedAssetIds?: Set<string>
   projectId: string
+  onReplaceNarration?: (asset: Asset) => Promise<void>
   onNarrationAsset?: (asset: Asset) => void
   onInsertScene?: (sceneId: string) => void
   onSelectAsset?: (asset: Asset) => void
@@ -48,7 +49,7 @@ const UPLOAD_COPY: Record<AssetType, { title: string; text: string }> = {
   asset: { title: 'Assets Extras', text: 'Biblioteca deste projeto, disponível em todas as sequências. Favorite uma imagem, GIF ou vídeo para usar nas barras de overlay.' },
 }
 
-export function AssetLibrary({ onPreviewMedia, dynamicImport, showUpload, setShowUpload, projectId, sequenceId, referencedAssetIds, onInsertScene, onSelectAsset, onNarrationAsset, onArchive, onVideoSequence }: AssetLibraryProps) {
+export function AssetLibrary({ onPreviewMedia, dynamicImport, showUpload, setShowUpload, projectId, sequenceId, referencedAssetIds, onInsertScene, onSelectAsset, onNarrationAsset, onReplaceNarration, onArchive, onVideoSequence }: AssetLibraryProps) {
   const [fileDrag,setFileDrag]=useState(false)
   const [importing,setImporting]=useState(false)
   const dropController=useRef<AbortController|null>(null)
@@ -402,6 +403,8 @@ export function AssetLibrary({ onPreviewMedia, dynamicImport, showUpload, setSho
             </DialogHeader>
             <div className="mt-4">
               <AssetUpload
+                key={`${sequenceId}:${showUpload}`}
+                allowNarrationReplacement={!!onReplaceNarration && !!sequenceId}
                 projectId={projectId}
                 type={showUpload}
                 onArchive={onArchive}
@@ -410,8 +413,8 @@ export function AssetLibrary({ onPreviewMedia, dynamicImport, showUpload, setSho
                   void cache.invalidateQueries({ queryKey: ['scenes', projectId] })
                 }}
                 onVideoSequence={onVideoSequence}
-                onUpload={async (file, mediaType, signal, archiveSequence) => {
-                  const asset = await uploadAsset.mutateAsync({ project_id: projectId, type: mediaType, file, signal, deferRefresh: !!archiveSequence, sequenceId: archiveSequence || sequenceId })
+                onUpload={async (file, mediaType, signal, archiveSequence, replaceNarration) => {
+                  const asset = await uploadAsset.mutateAsync({ project_id: projectId, type: mediaType, file, signal, narration: replaceNarration || undefined, deferRefresh: !!archiveSequence, sequenceId: archiveSequence || sequenceId })
                   if (archiveSequence && mediaType === 'video') {
                     const scenes = scenesOf(cache.getQueryData<Scene[]>(['scenes', projectId]) || [], archiveSequence)
                     await insertScene.mutateAsync({ projectId, scenes, index: scenes.length, input: {
@@ -421,7 +424,14 @@ export function AssetLibrary({ onPreviewMedia, dynamicImport, showUpload, setSho
                     } })
 
                   }
-                  if (showUpload === 'audio' && isNarrationFilename(file.name)) {
+                  if (replaceNarration && mediaType === 'audio' && onReplaceNarration) {
+                    signal?.throwIfAborted()
+                    const duration = asset.duration ?? asset.duration_seconds
+                    if (!duration || !Number.isFinite(duration) || duration <= 0) {
+                      throw new Error('Não foi possível ler a duração do áudio. A narração anterior foi preservada.')
+                    }
+                    await onReplaceNarration({ ...asset, type: 'audio', duration, is_narration: true })
+                  } else if (showUpload === 'audio' && isNarrationFilename(file.name)) {
                     const duration = asset.duration ?? (asset as Asset & { duration_seconds?: number }).duration_seconds
                     if (duration && duration > 0) { onNarrationAsset?.({...asset,type:'audio',duration,is_narration:true}); toast.success('Narração ElevenLabs adicionada à timeline.') }
                     else toast.info('Narração identificada, mas não foi possível ler a duração. Confira o arquivo antes de adicioná-lo à timeline.')
