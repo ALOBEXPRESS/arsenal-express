@@ -479,7 +479,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
           {/* Tab content */}
           <div className={cn("min-h-0 flex-1", sidebarTab === 'assets' ? "overflow-hidden" : "overflow-y-auto")}>
             {sidebarTab === 'assets' ? (
-              <AssetLibrary onVideoSequence={async name => {
+              <AssetLibrary onInsertScene={sceneId => { select({ kind: 'scene', id: sceneId }); setInspectorCollapsed(false) }} onVideoSequence={async name => {
                 const sequence = await tracks.createVideoSequence(name)
                 setOpenSequenceIds(ids => ids.includes(sequence) ? ids : [...ids, sequence])
                 return sequence

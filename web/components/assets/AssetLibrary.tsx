@@ -1,6 +1,10 @@
 'use client'
 
 import { gsap } from 'gsap'
+import { ContextMenu } from 'radix-ui'
+import { loadAssetAudio } from '@/lib/audio/loadAssetAudio'
+import { audioBufferToWav } from '@/lib/audio/wav'
+import { usePlayhead } from '@/lib/stores/playhead'
 import { useState, useEffect, useLayoutEffect, useRef } from 'react'
 import { AudioLines, Clapperboard, Image as ImageIcon, Upload, Package, X, Trash2, Search } from 'lucide-react'
 import { useAssets, useUploadAsset, useDeleteAsset, useBatchRegenerateThumbnails } from '@/lib/hooks/useAssets'
@@ -8,7 +12,7 @@ import { AssetCard } from './AssetCard'
 import { AssetUpload } from './AssetUpload'
 import type { Asset, AssetType } from '@/types/project'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
-import { sortByModificationDate } from '@/lib/timeline'
+import { buildTimeline, sortByModificationDate } from '@/lib/timeline'
 import { cn } from '@/lib/utils'
 import { confirmDialog } from '@/components/ui/confirm'
 import { isNarrationFilename } from '@/lib/narrationFilename'
@@ -28,10 +32,13 @@ interface AssetLibraryProps {
   referencedAssetIds?: Set<string>
   projectId: string
   onNarrationAsset?: (asset: Asset) => void
+  onInsertScene?: (sceneId: string) => void
   onSelectAsset?: (asset: Asset) => void
   onArchive?: (name: string, index: number) => Promise<string>
   onVideoSequence?: (name: string) => Promise<string>
 }
+
+const mediaMenuItem = 'cursor-pointer rounded px-3 py-2 text-sm outline-none focus:bg-surface-3 data-[disabled]:opacity-50'
 
 const UPLOAD_COPY: Record<AssetType, { title: string; text: string }> = {
   video: { title: 'Clipes de vídeo', text: 'Selecione vários de uma vez. A ordem na timeline segue a data de modificação.' },
@@ -40,13 +47,15 @@ const UPLOAD_COPY: Record<AssetType, { title: string; text: string }> = {
   asset: { title: 'Assets Extras', text: 'Biblioteca deste projeto, disponível em todas as sequências. Favorite uma imagem, GIF ou vídeo para usar nas barras de overlay.' },
 }
 
-export function AssetLibrary({ onPreviewMedia, dynamicImport, showUpload, setShowUpload, projectId, sequenceId, referencedAssetIds, onSelectAsset, onNarrationAsset, onArchive, onVideoSequence }: AssetLibraryProps) {
+export function AssetLibrary({ onPreviewMedia, dynamicImport, showUpload, setShowUpload, projectId, sequenceId, referencedAssetIds, onInsertScene, onSelectAsset, onNarrationAsset, onArchive, onVideoSequence }: AssetLibraryProps) {
   const [fileDrag,setFileDrag]=useState(false)
   const [importing,setImporting]=useState(false)
   const dropController=useRef<AbortController|null>(null)
   useEffect(()=>()=>dropController.current?.abort(),[projectId,sequenceId])
   const cache = useQueryClient()
   const insertScene = useInsertScene(true)
+  const insertMediaScene = useInsertScene()
+  const audioExporting = useRef(false)
   const deleteEmptyScenes = useDeleteEmptyScenes()
   const { data: scenes = [] } = useScenes(projectId)
   const emptyScenes = (sequenceId ? scenesOf(scenes, sequenceId) : scenes)
@@ -60,6 +69,59 @@ export function AssetLibrary({ onPreviewMedia, dynamicImport, showUpload, setSho
   const [selectionMode, setSelectionMode] = useState(false)
   useEffect(() => { setSelected([]); setSelectionMode(false) }, [projectId, sequenceId])
   const toggle = (id: string) => setSelected(previous => previous.includes(id) ? previous.filter(x => x !== id) : [...previous, id])
+  const exportClipAudio = async (asset: Asset) => {
+    if (audioExporting.current) return
+    audioExporting.current = true
+    const notice = toast.loading('Extraindo áudio do clipe…')
+    try {
+      const context = new OfflineAudioContext(2, 1, 48000)
+      const audio = await loadAssetAudio(asset, context)
+      if (!audio) throw new Error('Este clipe não contém uma faixa de áudio.')
+      const url = URL.createObjectURL(new Blob([audioBufferToWav(audio)], { type: 'audio/wav' }))
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `${asset.filename.replace(/\.[^.]+$/, '')}.wav`
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+      toast.success('Áudio exportado', { id: notice })
+    } catch (error) {
+      toast.error('Erro ao exportar áudio', { id: notice, description: error instanceof Error ? error.message : undefined })
+    } finally {
+      audioExporting.current = false
+    }
+  }
+
+  const fitClipIntoTimeline = async (asset: Asset) => {
+    if (!sequenceId || insertMediaScene.isPending) return
+    const sequenceScenes = scenesOf(scenes, sequenceId)
+    const timeline = buildTimeline(sequenceScenes, assets || [])
+    const playhead = usePlayhead.getState()
+    const next = timeline.findIndex(item => item.start >= playhead.time - 0.001)
+    const index = next < 0 ? sequenceScenes.length : next
+    try {
+      const scene = await insertMediaScene.mutateAsync({
+        projectId,
+        scenes: sequenceScenes,
+        index,
+        input: {
+          narration_text: `Cena ${index + 1}`,
+          media_type: 'video_clip',
+          video_asset_id: asset.id,
+          audio_duration: Math.round((asset.duration || 3) * 1000) / 1000,
+          animation_type: 'none',
+          transition_in: 'cut',
+          generated_in_flow: false,
+          metadata: { sub: sequenceId, video_filename: asset.filename, clip_duration: asset.duration },
+        },
+      })
+      onPreviewMedia?.(null)
+      onInsertScene?.(scene.id)
+      toast.success('Clipe encaixado na timeline')
+    } catch (error) {
+      toast.error('Não foi possível encaixar o clipe', { description: error instanceof Error ? error.message : undefined })
+    }
+  }
+
   const [search, setSearch] = useState('')
   useEffect(() => setSearch(''), [projectId, sequenceId])
   const [activeTab, setActiveTab] = useState<AssetType | 'all'>('all')
@@ -346,10 +408,26 @@ export function AssetLibrary({ onPreviewMedia, dynamicImport, showUpload, setSho
         ) : (
           <div className="grid grid-cols-[repeat(auto-fill,minmax(120px,1fr))] gap-2">
             {filtered.map((asset) => (
-              <div key={asset.id} data-library-id={asset.id} className={cn('relative rounded-lg', selected.includes(asset.id) && 'ring-2 ring-brand-cyan')} onClickCapture={e => { if (selectionMode && !(e.target instanceof HTMLInputElement)) { e.preventDefault(); e.stopPropagation(); toggle(asset.id) } }}>
+              <ContextMenu.Root key={asset.id}>
+              <ContextMenu.Trigger asChild disabled={asset.type !== 'video'}>
+              <div data-library-id={asset.id} className={cn('relative rounded-lg', selected.includes(asset.id) && 'ring-2 ring-brand-cyan')} onClickCapture={e => { if (selectionMode && !(e.target instanceof HTMLInputElement)) { e.preventDefault(); e.stopPropagation(); toggle(asset.id) } }}>
               {selectionMode && <input type="checkbox" aria-label={`Selecionar ${asset.filename}`} checked={selected.includes(asset.id)} onClick={e => e.stopPropagation()} onChange={() => toggle(asset.id)} className="absolute right-2 top-10 z-20 h-4 w-4 accent-primary" />}
               <AssetCard asset={asset} onFavoriteStart={() => captureFavoriteLayout(asset)} onPreview={(a) => (onPreviewMedia ? onPreviewMedia(a) : setPreviewId(a.id))} onDelete={(a) => { if (a.id === previewId) setPreviewId(null); onPreviewMedia?.(null); deleteAsset.mutate(a) }} onSelect={(a) => { if (a.type === 'video') { if (onPreviewMedia) onPreviewMedia(a); else setPreviewId(a.id) }; onSelectAsset?.(a) }} />
               </div>
+              </ContextMenu.Trigger>
+              {asset.type === 'video' && <ContextMenu.Portal>
+                <ContextMenu.Content className="z-50 min-w-48 rounded-lg border border-border bg-surface-1 p-1 shadow-xl">
+                  <ContextMenu.Item className={mediaMenuItem} onSelect={() => void exportClipAudio(asset)}>Exportar áudio</ContextMenu.Item>
+                  <ContextMenu.Item className={mediaMenuItem} onSelect={() => {
+                    setSelectionMode(true)
+                    setSelected(previous => previous.includes(asset.id) ? previous : [...previous, asset.id])
+                    onSelectAsset?.(asset)
+                  }}>Selecionar</ContextMenu.Item>
+                  <ContextMenu.Item className={mediaMenuItem} disabled={!sequenceId || insertMediaScene.isPending}
+                    onSelect={() => void fitClipIntoTimeline(asset)}>Encaixar na timeline</ContextMenu.Item>
+                </ContextMenu.Content>
+              </ContextMenu.Portal>}
+              </ContextMenu.Root>
             ))}
           </div>
         )}
