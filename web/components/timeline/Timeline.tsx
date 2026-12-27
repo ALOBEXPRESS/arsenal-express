@@ -51,7 +51,7 @@ import { useSelection } from '@/lib/stores/selection'
 import type { AdjustClip, Asset, AudioClip, NarrationSegment, OverlayClip, Scene, Subproject } from '@/types/project'
 import { splitAudioClip } from '@/lib/sync/splitAudio'
 import { splitSceneData } from '@/lib/sync/splitScene'
-import { LOOK_BY_ID, LOOKS, matchesLook } from '@/lib/sync/adjust'
+import { LOOK_BY_ID, matchesLook } from '@/lib/sync/adjust'
 import { cn } from '@/lib/utils'
 import { useUploadAsset } from '@/lib/hooks/useAssets'
 import { mediaUrl } from '@/lib/storage/media'
@@ -1246,18 +1246,14 @@ export function Timeline({
   const addAdjust = () => {
     const at = 0
     const end = sceneEnd || total || 5
-    const look = LOOKS[0]
-    const clip: AdjustClip = {
+    const clip = {
       id: newClipId(),
       start: Math.round(at * 1000) / 1000,
       duration: Math.round(Math.max(0.2, end - at) * 1000) / 1000,
-      look: look.id,
-      ...look.values,
-      filter_intensity: 1,
     }
     tracks.addAdjust(clip)
     select({ kind: 'adjust', id: clip.id })
-    toast.success('Camada de ajuste adicionada', { description: `${look.label} · escolha outro filtro no painel à direita.` })
+    toast.success('Camada de ajuste adicionada')
   }
 
   const addTextOverlay = () => {

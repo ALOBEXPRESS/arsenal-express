@@ -1,3 +1,4 @@
+import { ZERO_ADJUST } from '@/lib/sync/adjust'
 import { syncSceneNarration } from '@/lib/audio/syncSceneNarration'
 import type { TimedScene } from '@/lib/timeline'
 // Lanes of the active subproject (narration, overlays, extra audio, adjustment layers) +
@@ -11,7 +12,7 @@ import { createClient } from '@/lib/supabase/client'
 import { useProject } from './useProjects'
 import { patchProjectConfig, toSceneInput } from './useScenes'
 import { emptySub, getSubprojects, relayNarration, MAIN_SUB, sceneSub } from '@/lib/subprojects'
-import type { AdjustClip, AudioClip, Asset, OverlayClip, Project, Scene, Subproject } from '@/types/project'
+import type { AdjustClip, AudioClip, Asset, OverlayClip, Project, ProjectSettings, Scene, Subproject } from '@/types/project'
 import type { SyncSettings } from '@/lib/sync/presets'
 import { availableNarrationLane } from '@/lib/audio/narrationLanes'
 import { registerEditorSave } from '@/lib/editor/pendingSaves'
@@ -23,7 +24,7 @@ export const newClipId = () => crypto.randomUUID()
 export function useTracks(projectId: string, subId: string) {
   const { data: project } = useProject(projectId)
   const queryClient = useQueryClient()
-  const pending = useRef<Subproject[] | null>(null)
+  const pending = useRef<Pick<ProjectSettings, 'subprojects' | 'last_adjustment'> | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const writeQueue = useRef<Promise<void>>(Promise.resolve())
   const saveError = useRef<unknown>(null)
@@ -34,17 +35,17 @@ export function useTracks(projectId: string, subId: string) {
 
   const flush = useCallback(async (strict = false) => {
     clearTimeout(timer.current)
-    const list = pending.current
+    const patch = pending.current
     pending.current = null
-    if (list) {
+    if (patch) {
       queuedWrites.current++
       writeQueue.current = writeQueue.current.then(async () => {
         try {
-          await patchProjectConfig(projectId, { subprojects: list })
+          await patchProjectConfig(projectId, patch)
           saveError.current = null
         } catch (e) {
           saveError.current = e
-          if (!pending.current) pending.current = list
+          pending.current = { ...patch, ...pending.current }
           toast.error('Não foi possível salvar a timeline', { description: e instanceof Error ? e.message : undefined })
         }
       }).finally(() => { queuedWrites.current-- })
@@ -69,11 +70,12 @@ export function useTracks(projectId: string, subId: string) {
 
   /** Writes the whole subproject list (cache now, DB debounced) */
   const commitList = useCallback(
-    (list: Subproject[], immediate = false) => {
+    (list: Subproject[], immediate = false, lastAdjustment?: ProjectSettings['last_adjustment']) => {
+      const patch = { ...pending.current, subprojects: list, ...(lastAdjustment ? { last_adjustment: lastAdjustment } : {}) }
       queryClient.setQueryData<Project>(['project', projectId], (old) =>
-        old ? { ...old, settings: { ...old.settings, subprojects: list } } : old
+        old ? { ...old, settings: { ...old.settings, ...patch } } : old
       )
-      pending.current = list
+      pending.current = patch
       clearTimeout(timer.current)
       if (immediate) void flush()
       else timer.current = setTimeout(() => void flush(), 450)
@@ -83,10 +85,10 @@ export function useTracks(projectId: string, subId: string) {
 
   /** Patch of the active subproject */
   const commit = useCallback(
-    (fn: (s: Subproject) => Partial<Subproject>) => {
+    (fn: (s: Subproject) => Partial<Subproject>, lastAdjustment?: ProjectSettings['last_adjustment']) => {
       const list = read()
       const id = list.some((s) => s.id === subId) ? subId : list[0].id
-      commitList(list.map((s) => (s.id === id ? { ...s, ...fn(s) } : s)))
+      commitList(list.map((s) => (s.id === id ? { ...s, ...fn(s) } : s)), false, lastAdjustment)
     },
     [read, commitList, subId]
   )
@@ -210,9 +212,23 @@ export function useTracks(projectId: string, subId: string) {
       },
       addAudio: (clip: AudioClip) => commit((s) => ({ audio_clips: [...s.audio_clips, clip] })),
       removeAudio: (id: string) => commit((s) => ({ audio_clips: s.audio_clips.filter((a) => a.id !== id) })),
-      updateAdjust: (id: string, patch: Partial<AdjustClip>) =>
-        commit((s) => ({ adjustments: s.adjustments.map((a) => (a.id === id ? { ...a, ...patch } : a)) })),
-      addAdjust: (clip: AdjustClip) => commit((s) => ({ adjustments: [...s.adjustments, clip] })),
+      updateAdjust: (id: string, patch: Partial<AdjustClip>) => {
+        const list = read()
+        const active = list.find(sequence => sequence.id === subId) ?? list[0]
+        const current = active?.adjustments.find(clip => clip.id === id)
+        if (!current) return
+        const updated = { ...current, ...patch }
+        const { id: _id, start: _start, duration: _duration, ...appearance } = updated
+        const changesAppearance = Object.keys(patch).some(key => key !== 'start' && key !== 'duration' && key !== 'id')
+        commit(s => ({ adjustments: s.adjustments.map(clip => clip.id === id ? updated : clip) }),
+          changesAppearance ? appearance : undefined)
+      },
+      addAdjust: (bounds: Pick<AdjustClip, 'id' | 'start' | 'duration'>) => {
+        const settings = queryClient.getQueryData<Project>(['project', projectId])?.settings
+        const previous = read().flatMap(sequence => sequence.adjustments).at(-1)
+        const appearance = settings?.last_adjustment ?? previous
+        commit(s => ({ adjustments: [...s.adjustments, { ...ZERO_ADJUST, look: null, ...appearance, ...bounds }] }))
+      },
       removeAdjust: (id: string) => commit((s) => ({ adjustments: s.adjustments.filter((a) => a.id !== id) })),
       /** Appends a narration file at the end of the subproject's narration */
       replaceNarration: (track: Subproject['narration_track']) => commit(() => ({ narration_track: track })),
@@ -229,7 +245,7 @@ export function useTracks(projectId: string, subId: string) {
           return { narration_track: s.narration_track.some(n => n.scene_id) ? remaining : relayNarration(remaining) }
         }),
     }),
-    [commit, updateOverlay]
+    [commit, updateOverlay, read, subId, queryClient, projectId]
   )
 
   // ---- Subproject management ------------------------------------------------------

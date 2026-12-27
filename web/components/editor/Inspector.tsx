@@ -907,6 +907,10 @@ function InspectorSingle({ projectId, scenes, assets, narrationTrack, tracks, on
           </Group>
           <Group title="Filtro">
             <div role="radiogroup" aria-label="Filtro da camada de ajuste" className="grid grid-cols-3 gap-1.5">
+              <button type="button" role="radio"
+                aria-checked={!a.look && ADJUST_FIELDS.every(field => a[field.key] === 0)}
+                className="rounded-md border border-border px-2 py-2 text-xs aria-checked:border-primary"
+                onClick={() => set({ ...ZERO_ADJUST, look: null, filter_intensity: 1 })}>Sem filtro</button>
               {LOOKS.map((l) => {
                 const selected = a.look === l.id && isLook
                 const css = adjustStyle([{ ...a, ...l.values, look: l.id }])
@@ -990,8 +994,8 @@ function InspectorSingle({ projectId, scenes, assets, narrationTrack, tracks, on
                 onReset={a[f.key] !== 0 ? () => set({ [f.key]: 0 } as Partial<typeof a>) : undefined}
               />
             ))}
-            <Button variant="outline" size="sm" className="w-full" onClick={() => set({ ...ZERO_ADJUST, look: null })}>
-              <RotateCcw /> Zerar ajustes
+            <Button variant="outline" size="sm" className="w-full" onClick={() => set({ ...ZERO_ADJUST, look: null, filter_intensity: 1, scene_filter: { id: 'none', intensity: 1 }, gradients: [], gradient: { enabled: false }, cinema_effects: [] })}>
+              <RotateCcw /> Limpar todos os ajustes e efeitos
             </Button>
             <p className="text-[11px] leading-snug text-muted-foreground">
               Vale pra tudo que está abaixo (vídeo e sobreposições). No CapCut vira uma camada “Ajuste” com os mesmos valores.
@@ -1180,6 +1184,7 @@ function CinemaControls({ effects = [], onChange }: { effects?: CinemaEffect[]; 
     onChange(effects.map(effect => effect.id === id ? { ...effect, ...patch } : effect))
 
   return <div className="space-y-4">
+    {effects.length > 0 && <Button type="button" variant="outline" size="sm" onClick={() => onChange([])}>Remover todos os efeitos</Button>}
     {[...new Set(CINEMA_EFFECTS.map(preset => preset.collection))].map(collection => (
       <div key={collection} className="space-y-2">
         <p className="text-xs font-semibold text-muted-foreground">{collection}</p>

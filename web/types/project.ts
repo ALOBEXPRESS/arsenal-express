@@ -43,6 +43,7 @@ export interface ProjectSettings {
   audio_clips?: AudioClip[]
   /** Independent timelines (CapCut "Linha do tempo 01, 02…"). Scenes link via metadata.sub */
   subprojects?: Subproject[]
+  last_adjustment?: Omit<AdjustClip, 'id' | 'start' | 'duration'>
 }
 
 export interface Subproject {

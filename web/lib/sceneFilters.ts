@@ -1,5 +1,5 @@
 export const SCENE_FILTERS = [
- {id:'none',name:'Original',description:'Sem filtro.'},
+ {id:'none',name:'Sem filtro',description:'Sem filtro.'},
  {id:'gray',name:'Cinza',description:'Tons de cinza suaves, com contraste reduzido.'},
  {id:'black_white',name:'Preto e branco',description:'Monocromático com sombras e contraste marcantes.'},
  {id:'film',name:'Filme',description:'Tons quentes e cores suaves com aparência de cinema.'},
