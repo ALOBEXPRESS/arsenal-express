@@ -60,7 +60,7 @@ interface InspectorProps {
 const pct = (v: number) => `${Math.round(v * 100)}%`
 const times = (v: number) => `${v.toFixed(2)}×`
 
-function Header({ icon, eyebrow, title, onDelete, hidden, onToggleVisibility }: { icon: React.ReactNode; eyebrow: string; title: string; onDelete?: () => void; hidden?: boolean; onToggleVisibility?: () => void }) {
+function Header({ icon, eyebrow, title, onDelete, hidden, onToggleVisibility, visibilityTarget = 'overlay' }: { icon: React.ReactNode; eyebrow: string; title: string; onDelete?: () => void; hidden?: boolean; onToggleVisibility?: () => void; visibilityTarget?: string }) {
   return (
     <div className="flex items-start gap-2.5 border-b border-border px-4 py-3">
       <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-surface-2 text-primary" aria-hidden>
@@ -76,8 +76,8 @@ function Header({ icon, eyebrow, title, onDelete, hidden, onToggleVisibility }: 
       </div>
       {onToggleVisibility && (
         <Button type="button" variant="ghost" size="icon" className="h-8 w-8"
-          onClick={onToggleVisibility} aria-label={hidden ? 'Mostrar overlay' : 'Ocultar overlay'}
-          title={hidden ? 'Mostrar overlay' : 'Ocultar overlay'}>
+          onClick={onToggleVisibility} aria-label={hidden ? `Mostrar ${visibilityTarget}` : `Ocultar ${visibilityTarget}`}
+          title={hidden ? `Mostrar ${visibilityTarget}` : `Ocultar ${visibilityTarget}`}>
           {hidden ? <EyeOff /> : <Eye />}
         </Button>
       )}
@@ -1025,6 +1025,9 @@ function InspectorSingle({ projectId, scenes, assets, narrationTrack, tracks, on
             icon={<Mic className="h-4 w-4" />}
             eyebrow={`Narração ${i + 1} · ${formatClock(seg.start)} → ${formatClock(seg.start + seg.duration)}`}
             title={a?.filename || 'Áudio removido'}
+            hidden={seg.muted}
+            visibilityTarget="narração"
+            onToggleVisibility={() => tracks.updateNarration(i, { muted: !seg.muted })}
           />
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 text-[12.5px] leading-relaxed text-muted-foreground">
             <p>
@@ -1061,6 +1064,9 @@ function InspectorSingle({ projectId, scenes, assets, narrationTrack, tracks, on
           icon={<Music className="h-4 w-4" />}
           eyebrow={`Áudio · ${formatClock(c.start)} → ${formatClock(c.start + c.duration)}`}
           title={a?.filename || 'Áudio removido'}
+          hidden={c.muted}
+          visibilityTarget="áudio"
+          onToggleVisibility={() => set({ muted: !c.muted })}
           onDelete={() => {
             tracks.removeAudio(c.id)
             select(null)

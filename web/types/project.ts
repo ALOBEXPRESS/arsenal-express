@@ -137,6 +137,7 @@ export interface OverlayClip {
 }
 
 export interface AudioClip {
+  muted?: boolean
   ducking?: boolean
   /** Detected voice intervals in each source file, before trims and speed changes. */
   ducking_speech?: Record<string, { start: number; end: number }[]>
@@ -175,6 +176,7 @@ export interface SceneProps {
 }
 
 export interface NarrationSegment {
+  muted?: boolean
   /** Zero is the original narration lane. */
   lane?: number
   /** Scene associated with generated or extracted narration. */

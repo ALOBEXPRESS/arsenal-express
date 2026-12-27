@@ -50,6 +50,7 @@ interface VideoPreviewProps {
   format?: string
   onFormatChange?: (format: OutputFormat) => void
   savingFormat?: boolean
+  selectedAudioControl?: { muted: boolean; toggle: () => void }
   selectedOverlayId?: string | null
   onSelectOverlay?: (id: string) => void
   /** Overlay moved by dragging it on the monitor (committed on pointer up) */
@@ -117,7 +118,7 @@ export function VideoPreview({
   active = true,
   scenes,
   assets,
-  narrationTrack = [],
+  narrationTrack: allNarration = [],
   overlays: allOverlays = [],
   imageOverlays: allImageOverlays = [],
   audioClips: extraAudioClips = [],
@@ -129,6 +130,7 @@ export function VideoPreview({
   format = 'auto',
   onFormatChange,
   savingFormat,
+  selectedAudioControl,
   selectedOverlayId,
   onSelectOverlay,
   onOverlayChange,
@@ -138,11 +140,12 @@ export function VideoPreview({
   const imageOverlays = useMemo(() => allImageOverlays.filter(overlay => !overlay.hidden), [allImageOverlays])
   const selectedOverlay = allOverlays.find(overlay => overlay.id === selectedOverlayId)
     ?? allImageOverlays.find(overlay => overlay.id === selectedOverlayId)
+  const narrationTrack = useMemo(() => allNarration.filter(segment => !segment.muted), [allNarration])
   const primaryNarration = useMemo(() => narrationTrack.filter(n => !n.lane), [narrationTrack])
-  const audioClips = useMemo<AudioClip[]>(() => [...extraAudioClips, ...narrationTrack.flatMap((n, index) => n.lane ? [{
+  const audioClips = useMemo<AudioClip[]>(() => [...extraAudioClips, ...allNarration.flatMap((n, index) => n.lane ? [{
     id: `narration-layer-${index}`, asset_id: n.asset_id, start: n.start, duration: n.duration,
-    volume: n.volume ?? 1, speed: n.speed || 1, in_point: n.in_point || 0,
-  }] : [])], [extraAudioClips, narrationTrack])
+    volume: n.volume ?? 1, speed: n.speed || 1, in_point: n.in_point || 0, muted: n.muted,
+  }] : [])], [extraAudioClips, allNarration])
   const TRANSITION = transitionDuration
   const { data: sfxManifest } = useSFXManifest()
   const publishTime = usePlayhead((s) => s.setTime)
@@ -159,10 +162,11 @@ export function VideoPreview({
         ...overlays.map((o) => o.start + o.duration),
         ...imageOverlays.map((o) => o.start + o.duration),
         ...audioClips.map((a) => a.start + a.duration),
-        ...narrationTrack.map((n) => n.start + n.duration),
+        ...allNarration.map((n) => n.start + n.duration),
+        ...extraAudioClips.map(clip => clip.start + clip.duration),
         0
       ),
-    [timeline, overlays, imageOverlays, audioClips, narrationTrack]
+    [timeline, overlays, imageOverlays, audioClips, allNarration, extraAudioClips]
   )
 
   const sceneEnd = totalDuration(timeline)
@@ -375,7 +379,7 @@ export function VideoPreview({
           duration = a?.duration ?? undefined
         }
         
-        const active = t >= c.start && t < c.start + c.duration
+        const active = !c.muted && t >= c.start && t < c.start + c.duration
         el.volume = Math.min(1, musicGain(t, c, duckingSpeech.get(c.id) || []))
         const end = duration ? duration - 0.02 : Infinity
         if (!active) {
@@ -1069,6 +1073,7 @@ export function VideoPreview({
                 else audioEls.current.delete(c.id)
               }}
               src={audioUrl}
+              muted={c.muted}
               preload="auto"
               className="hidden"
             />
@@ -1082,6 +1087,18 @@ export function VideoPreview({
             isPlaying ? 'opacity-0 hover:opacity-100 pointer-events-none hover:pointer-events-auto' : 'opacity-100'
           )}
         >
+          {selectedAudioControl && (
+            <button type="button"
+              className="mb-2 rounded-lg border border-white/10 bg-black/75 p-2 text-white hover:bg-black"
+              aria-label={selectedAudioControl.muted ? 'Reativar áudio selecionado' : 'Silenciar áudio selecionado'}
+              title={selectedAudioControl.muted ? 'Reativar áudio selecionado' : 'Silenciar áudio selecionado'}
+              onClick={event => {
+                event.stopPropagation()
+                selectedAudioControl.toggle()
+              }}>
+              {selectedAudioControl.muted ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            </button>
+          )}
           {selectedOverlay && onOverlayChange && (
             <button type="button"
               className="mb-2 rounded-lg border border-white/10 bg-black/75 p-2 text-white hover:bg-black"

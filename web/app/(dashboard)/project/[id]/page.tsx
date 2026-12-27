@@ -188,6 +188,16 @@ export default function ProjectPage({ params }: ProjectPageProps) {
     if (scenes && assets) syncNarration(timeline, assets)
   }, [timeline, assets, scenes, syncNarration])
   const narrationTrack = tracks.narrationTrack
+  const narrationIndex = selection?.kind === 'narration' ? Number(selection.id) : -1
+  const selectedNarration = narrationTrack[narrationIndex]
+  const selectedAudio = selection?.kind === 'audio' ? tracks.audioClips.find(clip => clip.id === selection.id) : undefined
+  const selectedAudioControl = selectedNarration ? {
+    muted: Boolean(selectedNarration.muted),
+    toggle: () => tracks.updateNarration(narrationIndex, { muted: !selectedNarration.muted }),
+  } : selectedAudio ? {
+    muted: Boolean(selectedAudio.muted),
+    toggle: () => tracks.updateAudio(selectedAudio.id, { muted: !selectedAudio.muted }),
+  } : undefined
   useNarrationSpeechMute(id, subId, timeline, narrationTrack)
   const syncSettings = useMemo(() => withDefaults(tracks.sub.source_settings?.sync ?? project?.settings?.sync), [project, tracks.sub])
   const assetById = useMemo(() => new Map((assets || []).map((a) => [a.id, a])), [assets])
@@ -234,12 +244,12 @@ export default function ProjectPage({ params }: ProjectPageProps) {
       id: sp.id,
       name: sp.name,
       timeline: buildTimeline(scenesOf(scenes || [], sp.id, knownSubs), assets || []),
-      narration: sp.narration_track
+      narration: sp.narration_track.filter(segment => !segment.muted)
         .map((seg) => ({ ...seg, asset: assetById.get(seg.asset_id)! }))
         .filter((n) => n.asset),
       overlays: resolve([...sp.overlays, ...sp.image_overlays].filter(overlay => !overlay.hidden)),
       textOverlays: sp.overlays.filter(o => o.kind === 'text' && !o.hidden),
-      audioClips: resolve(sp.audio_clips),
+      audioClips: resolve(sp.audio_clips.filter(clip => !clip.muted)),
       adjustments: sp.adjustments,
     }))
   }, [tracks.subprojects, scenes, assets, assetById, knownSubs])
@@ -509,6 +519,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                   savingFormat={setOutputFormat.isPending}
                   onFormatChange={format => setOutputFormat.mutate({ id, format, subId }, { onError: () => toast.error('Não foi possível salvar a proporção.') })}
                   onSelectScene={sceneId=>{select({kind:'scene',id:sceneId});setInspectorCollapsed(false)}}
+                  selectedAudioControl={selectedAudioControl}
                   selectedOverlayId={selection?.kind === 'overlay' ? selection.id : null}
                   onSelectOverlay={(oid) => select({ kind: 'overlay', id: oid })}
                   onOverlayChange={(overlayId, patch) => {
