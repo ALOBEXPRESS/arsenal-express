@@ -647,7 +647,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
 
         {/* Monitor + timeline (min-w-0 keeps the lanes from widening the page) */}
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden" style={{ transition: 'width 0.4s cubic-bezier(0.4, 0, 0.2, 1)' }}>
-          <div className={cn("flex min-h-0 flex-1 overflow-hidden",portrait && monitorRight && "flex-row-reverse")}>
+          <div className={cn("relative z-10 flex min-h-0 flex-1",portrait && monitorRight && "flex-row-reverse")}>
             {portrait ? mediaBin : monitor}
             {/* Properties with collapse/expand - overlays timeline when expanded */}
             <div className="relative flex flex-col flex-shrink-0 border-l border-border bg-surface-1"
@@ -660,11 +660,11 @@ export default function ProjectPage({ params }: ProjectPageProps) {
               <aside
                 ref={inspectorRef}
                 className={cn(
-                  "overflow-y-auto bg-surface-1",
+                  "min-h-0 overflow-hidden bg-surface-1",
                   inspectorCollapsed ? "relative z-10" : "absolute top-0 left-0 right-0 z-50 shadow-2xl"
                 )}
                 style={{ 
-                  height: inspectorCollapsed ? `${inspectorHeight}px` : 'calc(100vh - 64px - 100px)',
+                  height: inspectorCollapsed ? `min(${inspectorHeight}px, calc(100% - 2.5rem))` : 'calc(100vh - 64px - 100px)',
                   transition: 'height 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
                 }}
                 aria-label="Propriedades do clipe"

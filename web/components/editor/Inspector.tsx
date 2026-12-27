@@ -901,6 +901,7 @@ function InspectorSingle({ projectId, scenes, assets, narrationTrack, tracks, on
           }}
         />
         <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 py-4">
+          <Group title="Efeitos"><CinemaControls effects={a.cinema_effects} onChange={effects => set({ cinema_effects: effects })} /></Group>
           <Group title="Predefinições">
             <AdjustmentPresets key={a.id} clip={a} onLoad={set} />
           </Group>
@@ -973,7 +974,6 @@ function InspectorSingle({ projectId, scenes, assets, narrationTrack, tracks, on
             <div className="grid grid-cols-2 gap-2">{SCENE_FILTERS.map(filter=><button type="button" key={filter.id} title={filter.description} aria-pressed={(a.scene_filter?.id||'none')===filter.id} onClick={()=>set({scene_filter:{id:filter.id,intensity:a.scene_filter?.intensity??1}})} className={`rounded-md border px-2 py-2 text-xs transition-colors ${(a.scene_filter?.id||'none')===filter.id?'border-primary bg-primary/10 text-primary':'border-border bg-surface-0 text-muted-foreground hover:text-foreground'}`}>{filter.name}</button>)}</div>
             {a.scene_filter?.id&&a.scene_filter.id!=='none'&&<PropSlider label="Intensidade do filtro" value={a.scene_filter.intensity??1} min={0} max={1} step={.01} format={pct} onChange={v=>set({scene_filter:{id:a.scene_filter?.id ?? 'none',intensity:v}})}/>}
           </Group>
-          <Group title="Efeitos"><CinemaControls effects={a.cinema_effects} onChange={effects => set({ cinema_effects: effects })} /></Group>
           <Group title="Degradê"><GradientControls gradient={a.gradient} gradients={a.gradients} onChange={set} /></Group>
 
           <Group title="Ajustes">
