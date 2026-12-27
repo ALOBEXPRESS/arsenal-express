@@ -142,10 +142,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
   }, [id, project?.id, project?.settings?.monitor_side])
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [timelineHeight, setTimelineHeight] = useState(300)
-  const [inspectorCollapsed, setInspectorCollapsed] = useState(false)
-  const selectedClipId = selection?.id
-  const selectedClipKind = selection?.kind
-  useEffect(() => { if (selectedClipId) setInspectorCollapsed(false) }, [selectedClipId, selectedClipKind])
+  const [inspectorCollapsed, setInspectorCollapsed] = useState(true)
   const sidebarRef = useRef<HTMLElement>(null)
   const timelineRef = useRef<HTMLDivElement>(null)
 
@@ -451,7 +448,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
           {/* Tab content */}
           <div className={cn("min-h-0 flex-1", sidebarTab === 'assets' ? "overflow-hidden" : "overflow-y-auto")}>
             {sidebarTab === 'assets' ? (
-              <AssetLibrary onInsertScene={sceneId => { select({ kind: 'scene', id: sceneId }); setInspectorCollapsed(false) }} onVideoSequence={async name => {
+              <AssetLibrary onInsertScene={sceneId => { select({ kind: 'scene', id: sceneId }) }} onVideoSequence={async name => {
                 const sequence = await tracks.createVideoSequence(name)
                 setOpenSequenceIds(ids => ids.includes(sequence) ? ids : [...ids, sequence])
                 return sequence
@@ -490,7 +487,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                   format={outputFormat}
                   savingFormat={setOutputFormat.isPending}
                   onFormatChange={format => setOutputFormat.mutate({ id, format, subId }, { onError: () => toast.error('Não foi possível salvar a proporção.') })}
-                  onSelectScene={sceneId=>{select({kind:'scene',id:sceneId});setInspectorCollapsed(false)}}
+                  onSelectScene={sceneId=>{select({kind:'scene',id:sceneId})}}
                   selectedAudioControl={selectedAudioControl}
                   selectedOverlayId={selection?.kind === 'overlay' ? selection.id : null}
                   onSelectOverlay={(oid) => select({ kind: 'overlay', id: oid })}
@@ -619,12 +616,15 @@ export default function ProjectPage({ params }: ProjectPageProps) {
 
         {/* Monitor + timeline (min-w-0 keeps the lanes from widening the page) */}
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden" style={{ transition: 'width 0.4s cubic-bezier(0.4, 0, 0.2, 1)' }}>
-          <div className={cn("flex min-h-0 flex-1 overflow-hidden", portrait && monitorRight && "flex-row-reverse")}>
+          <div className={cn("relative z-20 flex min-h-0 flex-1", portrait && monitorRight && "flex-row-reverse")}>
             {portrait ? mediaBin : monitor}
-            <div className="flex min-h-0 flex-shrink-0 flex-col overflow-hidden border-l border-border bg-surface-1"
+            <div className="relative min-h-0 flex-shrink-0"
               style={{ width: !portrait && sidebarCollapsed ? '34rem' : '18rem', transition: 'width 0.4s cubic-bezier(0.4, 0, 0.2, 1)' }}>
-              <aside id="clip-properties" aria-label="Propriedades do clipe"
-                className={cn("min-h-0 overflow-hidden", inspectorCollapsed ? "hidden" : "flex-1")}>
+              <div id="clip-properties"
+                className={cn("absolute inset-x-0 top-0 flex min-h-0 flex-col overflow-hidden border-l border-border bg-surface-1",
+                  !inspectorCollapsed && "border-b shadow-xl")}
+                style={{ bottom: inspectorCollapsed ? 0 : `calc(1.75rem - 0.5rem - ${timelineHeight}px)` }}>
+              <aside aria-label="Propriedades do clipe" className="min-h-0 flex-1 overflow-hidden">
                 <Inspector
                   projectId={id}
                   scenes={subScenes}
@@ -643,6 +643,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                 {inspectorCollapsed ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronUp className="h-3.5 w-3.5" />}
                 {inspectorCollapsed ? 'Mostrar propriedades' : 'Recolher propriedades'}
               </button>
+              </div>
             </div>
           </div>
 
