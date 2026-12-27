@@ -10,7 +10,6 @@ import type {Tracks} from '@/lib/hooks/useTracks'
 export function CaptionButton({tracks,timeline}:{tracks:Tracks;timeline:TimedScene[]}){
  const [busy,setBusy]=useState(false),[progress,setProgress]=useState('')
  const [language,setLanguage]=useState<'auto'|'en'|'pt'>('auto')
- const [refresh,setRefresh]=useState(false)
  const running=useRef(false)
  const live=useRef(true);useEffect(()=>{live.current=true;return()=>{live.current=false}},[])
  const signature=JSON.stringify({timeline:timeline.map(t=>[t.scene.id,t.start,t.duration,t.trim,t.rate]),narration:tracks.narrationTrack})
@@ -34,7 +33,7 @@ export function CaptionButton({tracks,timeline}:{tracks:Tracks;timeline:TimedSce
  if(!live.current)return
  if(!cache.has(source.assetId)){
  setProgress(`Transcrevendo ${cache.size+1}/${new Set(sources.map(s=>s.assetId)).size}`)
- const data=await transcribeAsset(source.assetId,{language:language==='auto'?undefined:language,refresh});cache.set(source.assetId,data)
+ const data=await transcribeAsset(source.assetId,{language:language==='auto'?undefined:language});cache.set(source.assetId,data)
  if (data.language) {
    const labels: Record<string, string> = { english: 'inglês', portuguese: 'português', spanish: 'espanhol', french: 'francês', german: 'alemão', italian: 'italiano' }
    languages.add(labels[data.language] ?? data.language)
@@ -59,5 +58,5 @@ export function CaptionButton({tracks,timeline}:{tracks:Tracks;timeline:TimedSce
  const url=URL.createObjectURL(new Blob([cues.map((o,i)=>`${i+1}\n${stamp(o.start)} --> ${stamp(o.start+o.duration)}\n${o.text_content}`).join('\n\n')],{type:'text/plain;charset=utf-8'}))
  const a=document.createElement('a');a.href=url;a.download='legendas.srt';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
  }
- return <><label className="sr-only" htmlFor="caption-language">Idioma das legendas</label><select id="caption-language" aria-label="Idioma das legendas" title="Idioma falado no vídeo" value={language} onChange={e=>setLanguage(e.target.value as 'auto'|'en'|'pt')} disabled={busy} className="rounded border border-border bg-surface-0 px-2 py-1 text-xs"><option value="auto">Idioma automático</option><option value="en">Inglês</option><option value="pt">Português</option></select><label className="flex items-center gap-1 text-xs" title="Refazer a transcrição consome créditos da API"><input type="checkbox" checked={refresh} disabled={busy} onChange={e=>setRefresh(e.target.checked)}/> Refazer transcrição</label><Button title="Detecta o idioma de cada áudio e mantém as falas no idioma original" variant="outline" size="sm" disabled={busy} onClick={()=>{if(!running.current){running.current=true;void generate().finally(()=>{running.current=false})}}}>{busy?progress||'Gerando…':'Legendar cenas'}</Button>{tracks.overlays.some(o=>o.auto_caption)&&<Button variant="ghost" size="sm" onClick={download}>Baixar SRT</Button>}</>
+ return <><label className="sr-only" htmlFor="caption-language">Idioma das legendas</label><select id="caption-language" aria-label="Idioma das legendas" title="Idioma falado no vídeo" value={language} onChange={e=>setLanguage(e.target.value as 'auto'|'en'|'pt')} disabled={busy} className="rounded border border-border bg-surface-0 px-2 py-1 text-xs"><option value="auto">Idioma automático</option><option value="en">Inglês</option><option value="pt">Português</option></select><Button title="Detecta o idioma de cada áudio e mantém as falas no idioma original" variant="outline" size="sm" disabled={busy} onClick={()=>{if(!running.current){running.current=true;void generate().finally(()=>{running.current=false})}}}>{busy?progress||'Gerando…':'Legendar cenas'}</Button>{tracks.overlays.some(o=>o.auto_caption)&&<Button variant="ghost" size="sm" onClick={download}>Baixar SRT</Button>}</>
 }

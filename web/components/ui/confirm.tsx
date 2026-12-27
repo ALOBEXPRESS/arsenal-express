@@ -59,7 +59,7 @@ export function ConfirmHost() {
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
           onOpenAutoFocus={(e) => { e.preventDefault(); (document.querySelector('[data-confirm-action]') as HTMLElement | null)?.focus() }}
-          className="fixed left-1/2 top-1/2 z-[91] w-[min(92vw,420px)] -translate-x-1/2 -translate-y-1/2 rounded-xl border border-border bg-surface-1 p-5 shadow-2xl data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95"
+          className="fixed left-1/2 top-1/2 z-[91] max-h-[90dvh] w-[min(92vw,420px)] overflow-y-auto -translate-x-1/2 -translate-y-1/2 rounded-xl border border-border bg-surface-1 p-5 shadow-2xl data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95"
         >
           <div className="flex gap-3">
             <span
@@ -71,7 +71,7 @@ export function ConfirmHost() {
             >
               {danger ? <TriangleAlert className="h-4 w-4" /> : <CircleHelp className="h-4 w-4" />}
             </span>
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
               <AlertDialog.Title className="font-display text-[17px] font-bold leading-snug">{shown?.title}</AlertDialog.Title>
               {shown?.description ? (
                 <AlertDialog.Description className="mt-1 text-[13px] leading-relaxed text-muted-foreground">
@@ -82,7 +82,7 @@ export function ConfirmHost() {
               )}
             </div>
           </div>
-          <div className="mt-5 flex justify-end gap-2">
+          <div className="mt-5 flex flex-wrap justify-end gap-2">
             <AlertDialog.Cancel asChild>
               <Button variant="ghost">{shown?.cancelLabel || 'Cancelar'}</Button>
             </AlertDialog.Cancel>
