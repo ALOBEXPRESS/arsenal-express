@@ -116,8 +116,8 @@ export function VideoPreview({
   scenes,
   assets,
   narrationTrack = [],
-  overlays = [],
-  imageOverlays = [],
+  overlays: allOverlays = [],
+  imageOverlays: allImageOverlays = [],
   audioClips: extraAudioClips = [],
   adjustments = [],
   seekRequest,
@@ -132,6 +132,10 @@ export function VideoPreview({
   onOverlayChange,
   overlayBarHeight = 0,
 }: VideoPreviewProps) {
+  const overlays = useMemo(() => allOverlays.filter(overlay => !overlay.hidden), [allOverlays])
+  const imageOverlays = useMemo(() => allImageOverlays.filter(overlay => !overlay.hidden), [allImageOverlays])
+  const selectedOverlay = allOverlays.find(overlay => overlay.id === selectedOverlayId)
+    ?? allImageOverlays.find(overlay => overlay.id === selectedOverlayId)
   const primaryNarration = useMemo(() => narrationTrack.filter(n => !n.lane), [narrationTrack])
   const audioClips = useMemo<AudioClip[]>(() => [...extraAudioClips, ...narrationTrack.flatMap((n, index) => n.lane ? [{
     id: `narration-layer-${index}`, asset_id: n.asset_id, start: n.start, duration: n.duration,
@@ -1034,6 +1038,18 @@ export function VideoPreview({
             isPlaying ? 'opacity-0 hover:opacity-100 pointer-events-none hover:pointer-events-auto' : 'opacity-100'
           )}
         >
+          {selectedOverlay && onOverlayChange && (
+            <button type="button"
+              className="mb-2 rounded-lg border border-white/10 bg-black/75 p-2 text-white hover:bg-black"
+              aria-label={selectedOverlay.hidden ? 'Mostrar overlay selecionado' : 'Ocultar overlay selecionado'}
+              title={selectedOverlay.hidden ? 'Mostrar overlay selecionado' : 'Ocultar overlay selecionado'}
+              onClick={event => {
+                event.stopPropagation()
+                onOverlayChange(selectedOverlay.id, { hidden: !selectedOverlay.hidden })
+              }}>
+              {selectedOverlay.hidden ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            </button>
+          )}
           {showDetails ? (
             <div className="max-w-[210px] rounded-lg border border-white/10 bg-black/75 p-2.5 shadow-lg backdrop-blur-md">
               <div className="flex items-center justify-between gap-1.5">

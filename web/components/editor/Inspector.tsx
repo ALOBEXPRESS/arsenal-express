@@ -15,6 +15,8 @@ import {
   Image as ImageIcon,
   Music,
   Trash2,
+  Eye,
+  EyeOff,
   Crosshair,
   Maximize,
   MousePointerClick,
@@ -58,7 +60,7 @@ interface InspectorProps {
 const pct = (v: number) => `${Math.round(v * 100)}%`
 const times = (v: number) => `${v.toFixed(2)}×`
 
-function Header({ icon, eyebrow, title, onDelete }: { icon: React.ReactNode; eyebrow: string; title: string; onDelete?: () => void }) {
+function Header({ icon, eyebrow, title, onDelete, hidden, onToggleVisibility }: { icon: React.ReactNode; eyebrow: string; title: string; onDelete?: () => void; hidden?: boolean; onToggleVisibility?: () => void }) {
   return (
     <div className="flex items-start gap-2.5 border-b border-border px-4 py-3">
       <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-surface-2 text-primary" aria-hidden>
@@ -72,6 +74,13 @@ function Header({ icon, eyebrow, title, onDelete }: { icon: React.ReactNode; eye
           {title}
         </h2>
       </div>
+      {onToggleVisibility && (
+        <Button type="button" variant="ghost" size="icon" className="h-8 w-8"
+          onClick={onToggleVisibility} aria-label={hidden ? 'Mostrar overlay' : 'Ocultar overlay'}
+          title={hidden ? 'Mostrar overlay' : 'Ocultar overlay'}>
+          {hidden ? <EyeOff /> : <Eye />}
+        </Button>
+      )}
       {onDelete && (
         <Button variant="ghost" size="icon" className="h-8 w-8 hover:text-destructive" onClick={onDelete} aria-label="Excluir da timeline">
           <Trash2 />
@@ -561,6 +570,8 @@ function InspectorSingle({ projectId, scenes, assets, narrationTrack, tracks, on
         <Header
           icon={o.kind === 'text' ? <ImageIcon className="h-4 w-4" /> : o.kind === 'video' ? <Clapperboard className="h-4 w-4" /> : <ImageIcon className="h-4 w-4" />}
           eyebrow={`${isImageOverlay ? 'Overlay' : 'Sobrepor'} · ${formatClock(o.start)} → ${formatClock(o.start + o.duration)}`}
+          hidden={o.hidden}
+          onToggleVisibility={() => set({ hidden: !o.hidden })}
           title={o.kind === 'text' ? (o.auto_caption ? 'Legenda' : 'Barra de texto') : (a?.filename || 'Mídia removida')}
           onDelete={remove}
         />

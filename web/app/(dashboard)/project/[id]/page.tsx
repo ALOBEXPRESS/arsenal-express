@@ -237,8 +237,8 @@ export default function ProjectPage({ params }: ProjectPageProps) {
       narration: sp.narration_track
         .map((seg) => ({ ...seg, asset: assetById.get(seg.asset_id)! }))
         .filter((n) => n.asset),
-      overlays: resolve([...sp.overlays, ...sp.image_overlays]),
-      textOverlays: sp.overlays.filter(o=>o.kind==='text'),
+      overlays: resolve([...sp.overlays, ...sp.image_overlays].filter(overlay => !overlay.hidden)),
+      textOverlays: sp.overlays.filter(o => o.kind === 'text' && !o.hidden),
       audioClips: resolve(sp.audio_clips),
       adjustments: sp.adjustments,
     }))
@@ -510,7 +510,13 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                   onSelectScene={sceneId=>{select({kind:'scene',id:sceneId});setInspectorCollapsed(false)}}
                   selectedOverlayId={selection?.kind === 'overlay' ? selection.id : null}
                   onSelectOverlay={(oid) => select({ kind: 'overlay', id: oid })}
-                  onOverlayChange={tracks.updateOverlay}
+                  onOverlayChange={(overlayId, patch) => {
+                    if (tracks.imageOverlays.some(overlay => overlay.id === overlayId)) {
+                      tracks.updateImageOverlay(overlayId, patch)
+                    } else {
+                      tracks.updateOverlay(overlayId, patch)
+                    }
+                  }}
                   overlayBarHeight={syncSettings.overlay_bars.height_override}
                 />
                 </div>
