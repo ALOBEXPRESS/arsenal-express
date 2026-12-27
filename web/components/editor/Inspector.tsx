@@ -909,8 +909,13 @@ function InspectorSingle({ projectId, scenes, assets, narrationTrack, tracks, on
             <div role="radiogroup" aria-label="Filtro da camada de ajuste" className="grid grid-cols-3 gap-1.5">
               <button type="button" role="radio"
                 aria-checked={!a.look && ADJUST_FIELDS.every(field => a[field.key] === 0)}
-                className="rounded-md border border-border px-2 py-2 text-xs aria-checked:border-primary"
-                onClick={() => set({ ...ZERO_ADJUST, look: null, filter_intensity: 1 })}>Sem filtro</button>
+                className="group overflow-hidden rounded-md border border-border text-left hover:border-foreground/30 aria-checked:border-primary aria-checked:text-primary"
+                onClick={() => set({ ...ZERO_ADJUST, look: null, filter_intensity: 1 })}>
+                <span className="relative block aspect-[4/3] overflow-hidden bg-surface-3">
+                  {frame && <img src={frame} alt="" className="absolute inset-0 h-full w-full object-cover" />}
+                </span>
+                <span className="block px-1.5 py-1 text-[10.5px] font-medium">Sem efeito</span>
+              </button>
               {LOOKS.map((l) => {
                 const selected = a.look === l.id && isLook
                 const css = adjustStyle([{ ...a, ...l.values, look: l.id }])
