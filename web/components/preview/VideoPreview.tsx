@@ -230,6 +230,12 @@ export function VideoPreview({
   const hasContent = timeline.length > 0 || overlays.length > 0 || narrationTrack.length > 0
   // Fallback for assets uploaded before width/height were stored: read the loaded <video>
   const [probedVertical, setProbedVertical] = useState(false)
+  const [sceneMediaSizes, setSceneMediaSizes] = useState<Record<string, { width: number; height: number }>>({})
+  const rememberSceneSize = (id: string, width: number, height: number) => {
+    if (width <= 0 || height <= 0) return
+    setSceneMediaSizes(previous => previous[id]?.width === width && previous[id]?.height === height
+      ? previous : { ...previous, [id]: { width, height } })
+  }
 
   // Output frame: explicit format, else follow the clips (first clip vertical → 9:16)
   const aspect = useMemo(() => {
@@ -750,6 +756,18 @@ export function VideoPreview({
             const opacity = !item || beyond ? 0 : isCurrent ? fx.incoming : inTransition ? 1 : 0
             const extra = !inTransition ? 1 : isCurrent ? fx.inScale : fx.outScale
             const still = item && !item.videoAsset ? item.imageAsset : undefined
+            // Size the entire source to cover the frame. The stage clips only after transforms.
+            const asset = still || item?.videoAsset
+            const source = asset ? sceneMediaSizes[asset.id] : undefined
+            const width = source?.width || Number(asset?.metadata?.width)
+            const height = source?.height || Number(asset?.metadata?.height)
+            const cover = width > 0 && height > 0 ? Math.max(stage.w / width, stage.h / height) : 0
+            const mediaStyle = {
+              width: cover ? width * cover : '100%',
+              height: cover ? height * cover : '100%',
+              maxWidth: 'none',
+              maxHeight: 'none',
+            }
             return (
               // layer: opacity + transition scale (only during the short transition window)
               <div
@@ -761,7 +779,10 @@ export function VideoPreview({
                 <div ref={hostRefs[slot]} data-scene={k ?? ''} data-anim-host className="absolute inset-0 will-change-transform" style={{filter:sceneFilterCss(item?.scene.metadata,stage.h)}}>
                   {still ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={still.url} alt={still.filename} className="absolute inset-0 h-full w-full object-cover" />
+                    <img src={still.url} alt={still.filename}
+                      onLoad={event => rememberSceneSize(still.id, event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)}
+                      className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 object-cover"
+                      style={mediaStyle} />
                   ) : (
                     <video
                       key={`${item?.scene.id}:${item?.trim}:${item?.duration}:${item?.rate}`}
@@ -772,9 +793,11 @@ export function VideoPreview({
                       onLoadedMetadata={(e) => {
                         const v = e.currentTarget
                         if (item) v.currentTime = item.trim + Math.max(0, Math.min(item.duration, clockRef.current - item.start)) * item.rate
+                        if (item?.videoAsset) rememberSceneSize(item.videoAsset.id, v.videoWidth, v.videoHeight)
                         if (v.videoWidth && v.videoHeight) setProbedVertical(v.videoHeight > v.videoWidth)
                       }}
-                      className="absolute inset-0 h-full w-full object-cover"
+                      className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 object-cover"
+                      style={mediaStyle}
                     />
                   )}
                 </div>
