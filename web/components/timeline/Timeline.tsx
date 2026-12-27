@@ -495,6 +495,7 @@ interface LaneClipProps {
   label: string
   meta: string
   tone: 'overlay' | 'audio' | 'adjust'
+  inactive?: boolean
   selectionKind?: 'narration'
   thumb?: string
   onSelect: () => void
@@ -524,7 +525,7 @@ function highlightTimelineClip(clip: HTMLElement) {
         onComplete: () => ring.remove() })
 }
 
-function LaneClip({ highlightId, id, start, duration, pps, selected, maxDuration, boundaryEnd, snapTo, onSnap, label, meta, tone, thumb, onSelect, onCommit, ducking, selectionKind }: LaneClipProps) {
+function LaneClip({ highlightId, id, start, duration, pps, selected, maxDuration, boundaryEnd, snapTo, onSnap, label, meta, tone, thumb, onSelect, onCommit, ducking, selectionKind, inactive = false }: LaneClipProps) {
   const [draft, setDraft] = useState<{ start: number; duration: number } | null>(null)
   const s = draft?.start ?? start
   const d = draft?.duration ?? duration
@@ -615,7 +616,7 @@ function LaneClip({ highlightId, id, start, duration, pps, selected, maxDuration
           }
         }
       }}
-      title={`${label} · ${d.toFixed(2)}s · arraste pra mover, puxe a borda direita pra cortar (setas: ajuste fino)`}
+      title={`${label}${inactive ? (tone === 'audio' ? ' · Silenciado' : ' · Oculto') : ''} · ${d.toFixed(2)}s · arraste pra mover, puxe a borda direita pra cortar (setas: ajuste fino)`}
       className={cn(
         'group relative cursor-grab touch-none overflow-hidden shadow-md active:cursor-grabbing active:shadow-xl',
         tone === 'audio' ? 'rounded-sm transition-colors' : 'rounded-lg transition-all duration-150',
@@ -624,7 +625,8 @@ function LaneClip({ highlightId, id, start, duration, pps, selected, maxDuration
           : tone === 'adjust'
             ? 'bg-gradient-to-r from-brand-cyan/30 via-violet-500/25 to-brand-pink/30 border border-brand-cyan/60'
             : 'bg-gradient-to-br from-emerald-500/30 via-green-500/25 to-teal-500/30 border border-emerald-400/50',
-        selected && 'z-10 ring-2 ring-inset ring-brand-cyan',
+        inactive && 'opacity-55 grayscale',
+        selected && (inactive ? 'z-10 ring-2 ring-inset ring-white/60' : 'z-10 ring-2 ring-inset ring-brand-cyan'),
         draft && 'z-20 shadow-2xl'
       )}
       style={{ 
@@ -2325,6 +2327,7 @@ export function Timeline({
                         highlightId={`text:${o.id}`}
                         key={o.id}
                         id={o.id}
+                        inactive={o.hidden}
                         start={o.start}
                         duration={o.duration}
                         pps={scale}
@@ -2362,6 +2365,7 @@ export function Timeline({
                       <LaneClip
                         key={o.id}
                         id={o.id}
+                        inactive={o.hidden}
                         start={o.start}
                         duration={o.duration}
                         pps={scale}
@@ -2399,6 +2403,7 @@ export function Timeline({
                       <LaneClip
                         key={o.id}
                         id={o.id}
+                        inactive={o.hidden}
                         start={o.start}
                         duration={o.duration}
                         pps={scale}
@@ -2550,6 +2555,7 @@ export function Timeline({
                       <LaneClip
                         key={i}
                         id={String(i)}
+                        inactive={seg.muted}
                         highlightId={`narration:${seg.asset_id}:${seg.scene_id ?? ""}`}
                         selectionKind="narration"
                         start={seg.start}
@@ -2589,6 +2595,7 @@ export function Timeline({
                         highlightId={`audio:${c.id}`}
                         key={c.id}
                         id={c.id}
+                        inactive={c.muted}
                         start={c.start}
                         duration={c.duration}
                         pps={scale}
@@ -2628,6 +2635,7 @@ export function Timeline({
                       <LaneClip
                         key={c.id}
                         id={c.id}
+                        inactive={c.muted}
                         start={c.start}
                         duration={c.duration}
                         pps={scale}
