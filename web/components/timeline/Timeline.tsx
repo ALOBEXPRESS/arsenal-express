@@ -500,6 +500,7 @@ interface LaneClipProps {
   thumb?: string
   onSelect: () => void
   onCommit: (patch: { start: number; duration: number }) => void
+  onTransfer?: (lane: string, start: number) => boolean
 }
 
 function flashSceneEdge(clip: HTMLElement, edge: 'left' | 'right' | 'range', delay = 0) {
@@ -525,7 +526,7 @@ function highlightTimelineClip(clip: HTMLElement) {
         onComplete: () => ring.remove() })
 }
 
-function LaneClip({ highlightId, id, start, duration, pps, selected, maxDuration, boundaryEnd, snapTo, onSnap, label, meta, tone, thumb, onSelect, onCommit, ducking, selectionKind, inactive = false }: LaneClipProps) {
+function LaneClip({ highlightId, id, start, duration, pps, selected, maxDuration, boundaryEnd, snapTo, onSnap, label, meta, tone, thumb, onSelect, onCommit, ducking, selectionKind, inactive = false, onTransfer }: LaneClipProps) {
   const [draft, setDraft] = useState<{ start: number; duration: number } | null>(null)
   const s = draft?.start ?? start
   const d = draft?.duration ?? duration
@@ -574,12 +575,19 @@ function LaneClip({ highlightId, id, start, duration, pps, selected, maxDuration
         onSnap?.(snapTo.find(point => edges.some(edge => Math.abs(point - edge) < 0.000001)) ?? null)
       }
     }
-    const up = () => {
+    const up = (ev: PointerEvent) => {
+      if (ev.pointerId !== e.pointerId) return
       el.removeEventListener('pointermove', move)
       el.removeEventListener('pointerup', up)
       el.removeEventListener('pointercancel', up)
       setDraft(null)
       onSnap?.(null)
+      if (ev.type === 'pointercancel') return
+      if (mode === 'move' && onTransfer) {
+        const lane = document.elementFromPoint(ev.clientX, ev.clientY)
+          ?.closest<HTMLElement>('[data-audio-lane]')?.dataset.audioLane
+        if (lane && onTransfer(lane, latest.start)) return
+      }
       if (latest.start !== start || latest.duration !== duration) onCommit(latest)
     }
     el.addEventListener('pointermove', move)
@@ -2538,6 +2546,7 @@ export function Timeline({
                 {/* Narration lane (drop an audio to append it) */}
                 {narrationLanes.map(lane => <div key={lane}
                   aria-label={narrationLaneName(lane)}
+                  data-audio-lane="narration"
                   className={cn(laneClass('narration'), 'relative h-[calc(36px*var(--lane-scale))] shrink-0 rounded-lg bg-neutral-950/40 border border-white/5')}
                   onDragOver={lane === 0 ? laneDragOver('narration') : undefined}
                   onDragLeave={laneDragLeave}
@@ -2570,6 +2579,12 @@ export function Timeline({
                         tone="audio"
                         onSelect={() => select({ kind: 'narration', id: String(i) })}
                         onCommit={patch => tracks.updateNarration(i, patch)}
+                        onTransfer={(lane, start) => {
+                          if (lane !== 'audio') return false
+                          const id = tracks.moveNarrationToAudio(i, start)
+                          if (id) select({ kind: 'audio', id })
+                          return Boolean(id)
+                        }}
                       />
                     )
                   })}
@@ -2579,6 +2594,7 @@ export function Timeline({
                 {/* Extra audio lane */}
                 <div
                   className={cn(laneClass('audio'), 'relative mt-[calc(6px*var(--lane-scale))] h-[calc(36px*var(--lane-scale))] shrink-0 rounded-lg bg-neutral-950/40 border border-white/5')}
+                  data-audio-lane="audio"
                   onDragOver={laneDragOver('audio')}
                   onDragLeave={laneDragLeave}
                   onDrop={laneDrop('audio')}
@@ -2609,6 +2625,13 @@ export function Timeline({
                         onSnap={setAudioSnapGuide}
                         onSelect={() => select({ kind: 'audio', id: c.id })}
                         onCommit={(p) => tracks.updateAudio(c.id, p)}
+                        onTransfer={(lane, start) => {
+                          if (lane !== 'narration') return false
+                          const index = tracks.moveAudioToNarration(c.id, start)
+                          if (index === undefined) return false
+                          select({ kind: 'narration', id: String(index) })
+                          return true
+                        }}
                       />
                     )
                   })}

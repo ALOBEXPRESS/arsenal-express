@@ -172,6 +172,38 @@ export function useTracks(projectId: string, subId: string) {
       replaceAudioParts: (ids: string[], clips: AudioClip[]) => commit(s => ({ audio_clips: [...s.audio_clips.filter(c => !ids.includes(c.id)), ...clips].sort((a, b) => a.start - b.start) })),
       updateAudio: (id: string, patch: Partial<AudioClip>) =>
         commit((s) => ({ audio_clips: s.audio_clips.map((a) => (a.id === id ? { ...a, ...patch } : a)) })),
+      moveAudioToNarration: (id: string, start: number) => {
+        let index: number | undefined
+        commit(s => {
+          const clip = s.audio_clips.find(item => item.id === id)
+          if (!clip || clip.asset_id.startsWith('sfx:')) return {}
+          const { asset_id, duration, speed, volume, in_point, muted } = clip
+          index = s.narration_track.length
+          const lane = availableNarrationLane(s.narration_track, start, duration)
+          return {
+            audio_clips: s.audio_clips.filter(item => item.id !== id),
+            narration_track: [...s.narration_track, { asset_id, start, duration, speed, volume, in_point, muted, lane }],
+          }
+        })
+        return index
+      },
+      moveNarrationToAudio: (index: number, start: number) => {
+        let id: string | undefined
+        commit(s => {
+          const segment = s.narration_track[index]
+          if (!segment) return {}
+          id = newClipId()
+          const { asset_id, duration, in_point, muted } = segment
+          return {
+            narration_track: s.narration_track.filter((_, position) => position !== index),
+            audio_clips: [...s.audio_clips, {
+              id, asset_id, start, duration, in_point, muted,
+              speed: segment.speed ?? 1, volume: segment.volume ?? 1,
+            }],
+          }
+        })
+        return id
+      },
       addAudio: (clip: AudioClip) => commit((s) => ({ audio_clips: [...s.audio_clips, clip] })),
       removeAudio: (id: string) => commit((s) => ({ audio_clips: s.audio_clips.filter((a) => a.id !== id) })),
       updateAdjust: (id: string, patch: Partial<AdjustClip>) =>
