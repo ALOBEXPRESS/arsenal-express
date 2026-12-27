@@ -188,7 +188,7 @@ function InspectorSingle({ projectId, scenes, assets, narrationTrack, tracks, on
     return (
       <div className="flex h-full flex-col">
         <Header icon={<MousePointerClick className="h-4 w-4" />} eyebrow="Propriedades" title="Nada selecionado" />
-          <div className="space-y-4 p-4 text-[12.5px] leading-relaxed text-muted-foreground">
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 text-[12.5px] leading-relaxed text-muted-foreground">
             <p>Clique num clipe da timeline pra editar velocidade, animação, escala, posição, opacidade e volume.</p>
             <ul className="space-y-2">
               <li>

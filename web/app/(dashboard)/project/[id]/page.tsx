@@ -142,43 +142,15 @@ export default function ProjectPage({ params }: ProjectPageProps) {
   }, [id, project?.id, project?.settings?.monitor_side])
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [timelineHeight, setTimelineHeight] = useState(300)
-  const [inspectorHeight, setInspectorHeight] = useState(400) // Initial height in pixels
-  const [isResizing, setIsResizing] = useState(false)
-  const [inspectorCollapsed, setInspectorCollapsed] = useState(false) // New state for Inspector collapse
+  const [inspectorCollapsed, setInspectorCollapsed] = useState(false)
+  const selectedClipId = selection?.id
+  const selectedClipKind = selection?.kind
+  useEffect(() => { if (selectedClipId) setInspectorCollapsed(false) }, [selectedClipId, selectedClipKind])
   const sidebarRef = useRef<HTMLElement>(null)
   const timelineRef = useRef<HTMLDivElement>(null)
-  const inspectorRef = useRef<HTMLDivElement>(null)
 
   const [editingScene, setEditingScene] = useState<Scene | null>(null)
   const [status, setStatus] = useState<string>()
-
-  // Handle inspector resize - MUST be before any conditional returns (Rules of Hooks)
-  const handleResizeStart = useCallback((e: React.MouseEvent) => {
-    e.preventDefault()
-    setIsResizing(true)
-    
-    const startY = e.clientY
-    const startHeight = inspectorHeight
-    
-    const handleMouseMove = (moveEvent: MouseEvent) => {
-      const deltaY = moveEvent.clientY - startY
-      const newHeight = Math.max(200, Math.min(800, startHeight + deltaY))
-      setInspectorHeight(newHeight)
-    }
-    
-    const handleMouseUp = () => {
-      setIsResizing(false)
-      document.removeEventListener('mousemove', handleMouseMove)
-      document.removeEventListener('mouseup', handleMouseUp)
-      document.body.style.cursor = ''
-      document.body.style.userSelect = ''
-    }
-    
-    document.body.style.cursor = 'ns-resize'
-    document.body.style.userSelect = 'none'
-    document.addEventListener('mousemove', handleMouseMove)
-    document.addEventListener('mouseup', handleMouseUp)
-  }, [inspectorHeight])
 
   const knownSubs = useMemo(() => new Set(tracks.subprojects.map((s) => s.id)), [tracks.subprojects])
   const subScenes = useMemo(() => scenesOf(scenes || [], subId, knownSubs), [scenes, subId, knownSubs])
@@ -647,28 +619,12 @@ export default function ProjectPage({ params }: ProjectPageProps) {
 
         {/* Monitor + timeline (min-w-0 keeps the lanes from widening the page) */}
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden" style={{ transition: 'width 0.4s cubic-bezier(0.4, 0, 0.2, 1)' }}>
-          <div className={cn("relative z-10 flex min-h-0 flex-1",portrait && monitorRight && "flex-row-reverse")}>
+          <div className={cn("flex min-h-0 flex-1 overflow-hidden", portrait && monitorRight && "flex-row-reverse")}>
             {portrait ? mediaBin : monitor}
-            {/* Properties with collapse/expand - overlays timeline when expanded */}
-            <div className="relative flex flex-col flex-shrink-0 border-l border-border bg-surface-1"
-              style={{
-                width: !portrait && sidebarCollapsed ? '34rem' : '18rem',
-                transition: isResizing ? 'none' : 'width 0.4s cubic-bezier(0.4, 0, 0.2, 1)',
-              }}
-            >
-              {/* Inspector panel that overlays downward when expanded */}
-              <aside
-                ref={inspectorRef}
-                className={cn(
-                  "min-h-0 overflow-hidden bg-surface-1",
-                  inspectorCollapsed ? "relative z-10" : "absolute top-0 left-0 right-0 z-50 shadow-2xl"
-                )}
-                style={{ 
-                  height: inspectorCollapsed ? `min(${inspectorHeight}px, calc(100% - 2.5rem))` : 'calc(100vh - 64px - 100px)',
-                  transition: 'height 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
-                }}
-                aria-label="Propriedades do clipe"
-              >
+            <div className="flex min-h-0 flex-shrink-0 flex-col overflow-hidden border-l border-border bg-surface-1"
+              style={{ width: !portrait && sidebarCollapsed ? '34rem' : '18rem', transition: 'width 0.4s cubic-bezier(0.4, 0, 0.2, 1)' }}>
+              <aside id="clip-properties" aria-label="Propriedades do clipe"
+                className={cn("min-h-0 overflow-hidden", inspectorCollapsed ? "hidden" : "flex-1")}>
                 <Inspector
                   projectId={id}
                   scenes={subScenes}
@@ -681,32 +637,15 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                   }}
                 />
               </aside>
-              
-              {/* Collapse/Expand button */}
-              <button
-                onClick={() => setInspectorCollapsed(!inspectorCollapsed)}
-                className={cn(
-                  "group relative flex h-10 w-full items-center justify-center border-t border-border bg-surface-2 transition-colors hover:bg-surface-3 shrink-0",
-                  "cursor-pointer",
-                  inspectorCollapsed ? "mt-0" : "absolute top-[calc(100vh-64px-100px)] left-0 right-0 z-50 shadow-lg"
-                )}
-                title={inspectorCollapsed ? "Expandir propriedades para baixo" : "Recolher propriedades"}
-                aria-label={inspectorCollapsed ? "Expandir propriedades para baixo" : "Recolher propriedades"}
-              >
-                <div className="absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r from-transparent via-muted-foreground/30 to-transparent opacity-0 transition-opacity group-hover:opacity-100" />
-                {inspectorCollapsed ? (
-                  <ChevronDown className="h-5 w-5 text-muted-foreground transition-colors group-hover:text-foreground" />
-                ) : (
-                  <ChevronUp className="h-5 w-5 text-muted-foreground transition-colors group-hover:text-foreground" />
-                )}
+              <button type="button" aria-controls="clip-properties" aria-expanded={!inspectorCollapsed}
+                onClick={() => setInspectorCollapsed(value => !value)}
+                className="flex h-7 shrink-0 items-center justify-center gap-1.5 border-t border-border bg-surface-2 text-xs text-muted-foreground hover:text-foreground">
+                {inspectorCollapsed ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronUp className="h-3.5 w-3.5" />}
+                {inspectorCollapsed ? 'Mostrar propriedades' : 'Recolher propriedades'}
               </button>
-
-              {/* Filler space below Inspector when collapsed */}
-              {inspectorCollapsed && <div className="flex-1 bg-surface-0/50"></div>}
             </div>
           </div>
 
-          {/* Timeline - fixed height, Inspector overlays it when expanded */}
           <div role="separator" aria-label="Ajustar altura do visor e da timeline" aria-orientation="horizontal" tabIndex={0} className="group flex h-2 shrink-0 cursor-row-resize items-center justify-center border-y border-border bg-surface-1 hover:bg-primary/20 focus-visible:bg-primary/20" onKeyDown={e => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); setTimelineHeight(h => Math.max(160, Math.min(window.innerHeight * 0.65, h + (e.key === 'ArrowUp' ? 20 : -20)))) } }} onPointerDown={e => {
             e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId)
             const start = e.clientY, height = timelineHeight, target = e.currentTarget
