@@ -90,9 +90,9 @@ export function ExportMenu({ projectTitle, timelines, activeSubId, settings, ext
         try {
           const buffer = await load(scene.videoAsset)
           if (!buffer) continue // Videos without an audio track are valid.
-          const source = audioCtx.createBufferSource()
-          source.buffer = buffer
           const prepared = await pitchPreservedClip(audioCtx, buffer, scene.trim || 0, scene.duration, scene.rate || 1)
+          if (prepared.duration <= 0) continue
+          const source = audioCtx.createBufferSource()
           source.buffer = prepared.buffer
           const gain = audioCtx.createGain()
           const explicitVolume = scene.scene.metadata?.volume
@@ -105,8 +105,8 @@ export function ExportMenu({ projectTitle, timelines, activeSubId, settings, ext
             gain.gain.setValueAtTime(sceneMixVolume(time,scene.start,explicitVolume,narration,voiceIntervals),time)
           }
           source.connect(gain).connect(audioCtx.destination)
-          const offset = scene.trim || 0
-          if (offset < buffer.duration) { source.start(scene.start, prepared.offset, prepared.duration); audioCount++ }
+          source.start(scene.start, prepared.offset, prepared.duration)
+          audioCount++
         } catch (err) { throw err }
       }
       for (const { clip, asset } of chosen.audioClips || []) {
