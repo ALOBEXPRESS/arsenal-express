@@ -60,6 +60,7 @@ export interface Subproject {
 
 /** Adjustment layer clip (CapCut "Ajuste"): look preset + editable values (CapCut units) */
 export interface AdjustClip {
+  cinema_effects?: import('../lib/cinemaEffects').CinemaEffect[]
   id: string
   start: number
   duration: number

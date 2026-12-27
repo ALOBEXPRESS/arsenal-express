@@ -1,5 +1,6 @@
 'use client'
 import {sceneFilterCss} from '@/lib/sceneFilters'
+import { activeCinemaEffects, drawCinemaFrame } from '@/lib/cinemaEffects'
 import {sceneEffectsBackground} from '@/lib/sceneEffects'
 
 import { toast } from 'sonner'
@@ -306,6 +307,9 @@ export function VideoPreview({
       const cur = timeline[idx]
       const transitioning = hasTransition(cur) && t - (cur?.start ?? 0) < TRANSITION
       const narrationActive = narrationTrack.length > 0
+      const cinemaLayers = adjustmentsAt(adjustments, t).map(layer => ({
+        effects: layer.cinema_effects, time: t - layer.start, duration: layer.duration,
+      }))
 
       hostRefs.forEach((ref) => {
         const host = ref.current
@@ -321,9 +325,30 @@ export function VideoPreview({
         const since = t - item.start
         const props = sceneProps(item.scene)
         const hold = frameHold(item.scene, item.duration)
-        host.style.transform = poseToTransform(clipPose(item.scene.animation_type, motionTime(item, since), item.duration - (hold?.duration ?? 0), props))
+        const sceneTime = Math.min(since, Math.max(0, item.duration - 0.000001))
+        const pose = clipPose(item.scene.animation_type, motionTime(item, sceneTime), item.duration - (hold?.duration ?? 0), props)
+        host.style.transform = poseToTransform(pose)
 
         const el = host.querySelector('video')
+        const image = el ? null : host.querySelector('img')
+        const effects = activeCinemaEffects([
+          { effects: item.scene.metadata?.cinema_effects, time: sceneTime, duration: item.duration },
+          ...cinemaLayers,
+        ])
+        const canvas = host.parentElement?.querySelector<HTMLCanvasElement>('[data-cinema-frame]')
+        const media = el || image
+        const width = el?.videoWidth || image?.naturalWidth || 0
+        const height = el?.videoHeight || image?.naturalHeight || 0
+        const ready = el ? el.readyState >= 2 : image?.complete
+        const inFrame = k === idx || (transitioning && k === idx - 1)
+        const context = inFrame && effects.length && ready && width && height ? canvas?.getContext('2d') : null
+        if (context && canvas && media) {
+          drawCinemaFrame(context, media, width, height, canvas.width, canvas.height, pose,
+            sceneFilterCss(item.scene.metadata, canvas.height), effects)
+        }
+        if (canvas) canvas.hidden = !context
+        host.style.opacity = context ? '0' : ''
+
         if (!el) return
         const voiceIntervals = item.scene.metadata?.voice_mute_intervals as { start: number; end: number }[] | undefined
         el.volume = sceneMixVolume(t,item.start,props.volume,narrationTrack,voiceIntervals)
@@ -418,7 +443,7 @@ export function VideoPreview({
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [timeline, narrationTrack, primaryNarration, overlays, audioClips, duckingSpeech, assetById, TRANSITION, sceneEnd]
+    [timeline, narrationTrack, primaryNarration, overlays, audioClips, duckingSpeech, assetById, TRANSITION, sceneEnd, adjustments]
   )
 
   // Master clock
@@ -801,6 +826,8 @@ export function VideoPreview({
                     />
                   )}
                 </div>
+                <canvas data-cinema-frame hidden aria-hidden="true" width={Math.max(1, Math.round(stage.w))} height={Math.max(1, Math.round(stage.h))}
+                  className="pointer-events-none absolute inset-0 h-full w-full" />
                 <div aria-hidden className="pointer-events-none absolute inset-0" style={{background:sceneEffectsBackground(item?.scene.metadata)}}/>
               </div>
             )

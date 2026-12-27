@@ -3,6 +3,7 @@ import { normalizeTransition } from '@/lib/sync/presets'
 import { frameHold, motionTime, sourceTimeAt, sceneProps, TRANSITION_DURATION } from '../timeline'
 import { adjustmentsAt, adjustStyle } from '@/lib/sync/adjust'
 import {sceneFilterCss} from '@/lib/sceneFilters'
+import { activeCinemaEffects, drawCinemaFrame } from '@/lib/cinemaEffects'
 import {drawSceneEffects} from '@/lib/sceneEffects'
 import { pitchPreservedClip, scheduleSceneAudio } from '@/lib/audio/preservePitch'
 import { sceneMixVolume } from '@/lib/narrationMix'
@@ -376,6 +377,8 @@ function applyFiltersToImageData(
 /**
  * Draws an image with filters applied via canvas.filter or pixel manipulation.
  */
+const cinemaFrames = new WeakMap<OffscreenCanvasRenderingContext2D, OffscreenCanvas>()
+
 async function drawImageWithFilters(
   ctx: OffscreenCanvasRenderingContext2D,
   image: CanvasImageSource,
@@ -471,11 +474,31 @@ async function renderFrame(
     if (!(nativeW > 0 && nativeH > 0)) throw new Error(`Dimensões do arquivo indisponíveis: ${asset.filename}`)
     const transform = calculateTransform(scene, sceneTime, width, height, nativeW, nativeH)
 
+    const effects = activeCinemaEffects([
+      { effects: scene.scene.metadata?.cinema_effects, time: sceneTime, duration: scene.duration },
+      ...adjustmentsAt(input.adjustments || [], time).map(layer => ({ effects: layer.cinema_effects, time: time - layer.start, duration: layer.duration })),
+    ])
+
     ctx.save()
     ctx.globalAlpha = opacity
     ctx.translate(width / 2, height / 2)
     ctx.scale(scale, scale)
     ctx.translate(-width / 2, -height / 2)
+    if (effects.length) {
+      let frame = cinemaFrames.get(ctx)
+      if (!frame || frame.width !== width || frame.height !== height) {
+        frame = new OffscreenCanvas(width, height)
+        cinemaFrames.set(ctx, frame)
+      }
+      const pose = clipPose(scene.scene.animation_type, motionTime(scene, sceneTime),
+        scene.duration - (frameHold(scene.scene, scene.duration)?.duration ?? 0), sceneProps(scene.scene))
+      drawCinemaFrame(frame.getContext('2d')!, drawingMedia, nativeW, nativeH, width, height, pose,
+        sceneFilterCss(scene.scene.metadata, height), effects)
+      ctx.drawImage(frame, 0, 0)
+      drawSceneEffects(ctx, width, height, scene.scene.metadata)
+      ctx.restore()
+      return
+    }
     ctx.save()
     ctx.translate(transform.x + (transform.width * transform.scale) / 2, transform.y + (transform.height * transform.scale) / 2)
     if (transform.rotation) ctx.rotate((transform.rotation * Math.PI) / 180)

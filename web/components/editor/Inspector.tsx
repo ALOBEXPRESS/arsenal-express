@@ -1,4 +1,5 @@
 'use client'
+import { CINEMA_EFFECTS, type CinemaEffect } from '@/lib/cinemaEffects'
 import type { GradientEffect } from '@/lib/sceneEffects'
 import {SCENE_FILTERS} from '@/lib/sceneFilters'
 
@@ -489,6 +490,7 @@ function InspectorSingle({ projectId, scenes, assets, narrationTrack, tracks, on
             <div className="grid grid-cols-2 gap-2">{SCENE_FILTERS.map(filter=><button type="button" key={filter.id} title={filter.description} aria-pressed={(scene.metadata?.scene_filter?.id||'none')===filter.id} onClick={()=>setMeta({scene_filter:{id:filter.id,intensity:scene.metadata?.scene_filter?.intensity??1}})} className={`rounded-md border px-2 py-2 text-xs transition-colors ${(scene.metadata?.scene_filter?.id||'none')===filter.id?'border-primary bg-primary/10 text-primary':'border-border bg-surface-0 text-muted-foreground hover:text-foreground'}`}>{filter.name}</button>)}</div>
             {scene.metadata?.scene_filter?.id&&scene.metadata.scene_filter.id!=='none'&&<PropSlider label="Intensidade do filtro" value={scene.metadata.scene_filter.intensity??1} min={0} max={1} step={.01} format={pct} onChange={v=>setMeta({scene_filter:{...scene.metadata.scene_filter,intensity:v}})}/>}
           </Group>
+          <Group title="Efeitos"><CinemaControls effects={scene.metadata?.cinema_effects} onChange={effects => setMeta({ cinema_effects: effects })} /></Group>
           <Group title="Degradê"><GradientControls gradient={scene.metadata?.gradient} gradients={scene.metadata?.gradients} onChange={setMeta} /></Group>
           <Group title="Vinheta">
             <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={!!scene.metadata?.vignette?.enabled} onChange={e=>setMeta({vignette:{...scene.metadata?.vignette,enabled:e.target.checked}})}/>Escurecer bordas</label>
@@ -971,6 +973,7 @@ function InspectorSingle({ projectId, scenes, assets, narrationTrack, tracks, on
             <div className="grid grid-cols-2 gap-2">{SCENE_FILTERS.map(filter=><button type="button" key={filter.id} title={filter.description} aria-pressed={(a.scene_filter?.id||'none')===filter.id} onClick={()=>set({scene_filter:{id:filter.id,intensity:a.scene_filter?.intensity??1}})} className={`rounded-md border px-2 py-2 text-xs transition-colors ${(a.scene_filter?.id||'none')===filter.id?'border-primary bg-primary/10 text-primary':'border-border bg-surface-0 text-muted-foreground hover:text-foreground'}`}>{filter.name}</button>)}</div>
             {a.scene_filter?.id&&a.scene_filter.id!=='none'&&<PropSlider label="Intensidade do filtro" value={a.scene_filter.intensity??1} min={0} max={1} step={.01} format={pct} onChange={v=>set({scene_filter:{id:a.scene_filter?.id ?? 'none',intensity:v}})}/>}
           </Group>
+          <Group title="Efeitos"><CinemaControls effects={a.cinema_effects} onChange={effects => set({ cinema_effects: effects })} /></Group>
           <Group title="Degradê"><GradientControls gradient={a.gradient} gradients={a.gradients} onChange={set} /></Group>
 
           <Group title="Ajustes">
@@ -1169,5 +1172,44 @@ function GradientControls({ gradient, gradients = [], onChange }: {
       </div>
     ))}
     <button type="button" className="rounded-md border border-border px-2 py-1.5 text-xs" onClick={() => onChange({ gradients: [...gradients, { enabled: true, direction: (gradients.at(-1)?.direction ?? gradient?.direction ?? 'bottom') === 'top' ? 'bottom' : 'top', start: .5 }] })}>Adicionar degradê</button>
+  </div>
+}
+
+function CinemaControls({ effects = [], onChange }: { effects?: CinemaEffect[]; onChange: (effects: CinemaEffect[]) => void }) {
+  const update = (id: CinemaEffect['id'], patch: Partial<CinemaEffect>) =>
+    onChange(effects.map(effect => effect.id === id ? { ...effect, ...patch } : effect))
+
+  return <div className="space-y-4">
+    {(['Cinema', 'Novela'] as const).map(collection => (
+      <div key={collection} className="space-y-2">
+        <p className="text-xs font-semibold text-muted-foreground">{collection}</p>
+        {CINEMA_EFFECTS.filter(preset => preset.collection === collection).map(preset => {
+          const effect = effects.find(item => item.id === preset.id)
+          return <div key={preset.id} className="space-y-2 rounded-lg border border-border p-2">
+            <div className="flex items-center justify-between gap-2">
+              <button type="button" className="text-left text-xs font-medium" aria-pressed={!!effect}
+                onClick={() => onChange(effect ? effects.filter(item => item.id !== preset.id)
+                  : [...effects, { id: preset.id, intensity: .55 }])}>
+                {effect ? '−' : '+'} {preset.name}
+              </button>
+              {effect && <Button type="button" variant="ghost" size="icon" className="h-7 w-7"
+                aria-label={`${effect.hidden ? 'Mostrar' : 'Ocultar'} ${preset.name}`}
+                onClick={() => update(effect.id, { hidden: !effect.hidden })}>
+                {effect.hidden ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </Button>}
+            </div>
+            {effect && <div className="space-y-2">
+              <PropSlider label="Intensidade" value={effect.intensity} min={0} max={1} step={.01} format={pct} onChange={intensity => update(effect.id, { intensity })} />
+              <PropSlider label="Entrada (s)" value={effect.fadeIn ?? 0} min={0} max={3} step={.1} format={v => v.toFixed(1)} onChange={fadeIn => update(effect.id, { fadeIn })} />
+              <PropSlider label="Saída (s)" value={effect.fadeOut ?? 0} min={0} max={3} step={.1} format={v => v.toFixed(1)} onChange={fadeOut => update(effect.id, { fadeOut })} />
+              {effect.id === 'focus' && <>
+                <PropSlider label="Foco inicial (X)" value={effect.focusFrom ?? .25} min={0} max={1} step={.01} format={pct} onChange={focusFrom => update(effect.id, { focusFrom })} />
+                <PropSlider label="Foco final (X)" value={effect.focusTo ?? .75} min={0} max={1} step={.01} format={pct} onChange={focusTo => update(effect.id, { focusTo })} />
+              </>}
+            </div>}
+          </div>
+        })}
+      </div>
+    ))}
   </div>
 }
