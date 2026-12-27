@@ -6,10 +6,10 @@ export const dynamic = 'force-dynamic'
 const usd = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'USD' })
 const money = (value: number | null) => value === null ? 'Indisponível' : usd.format(value)
 
-function amount(value: unknown): number | null {
+function amount(value: unknown, allowNegative = false): number | null {
   if ((typeof value !== 'string' && typeof value !== 'number') || String(value).trim() === '') return null
   const number = Number(value)
-  return Number.isFinite(number) && number >= 0 ? number : null
+  return Number.isFinite(number) && (allowNegative || number >= 0) ? number : null
 }
 
 type Invoice = { number: number; period_start: string; period_end: string; charges_total: number; credits_total: number; total: number }
@@ -83,10 +83,7 @@ async function dynoEstimate(token: string) {
     if (rate === undefined) return null
     monthly += rate * quantity
   }
-  const now = new Date()
-  const start = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)
-  const end = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)
-  return { monthly, elapsed: monthly * (now.getTime() - start) / (end - start) }
+  return monthly
 }
 
 export default async function HerokuUsagePage() {
@@ -105,14 +102,12 @@ export default async function HerokuUsagePage() {
     dynoEstimate(token).catch(() => null),
   ]) : [null, null, null]
   const credits = apiCredits ?? manualCredits
-  const used = estimate?.elapsed ?? null
-  const remaining = budget === null || used === null ? null : Math.max(0, budget - used)
-  const percent = used === null || budget === null || budget <= 0 ? null : Math.round(100 * used / budget)
+  const latestInvoice = history?.[0]
 
   return (
     <main className="mx-auto max-w-4xl space-y-6 p-6">
       <h1 className="text-2xl font-bold">Uso do Heroku</h1>
-      <p className="text-sm text-muted-foreground">O saldo do orçamento desconta a estimativa acumulada dos dynos deste app e atualiza ao abrir a página.</p>
+      <p className="text-sm text-muted-foreground">Créditos da conta, valores da última fatura e projeção dos dynos do app.</p>
       {token && apiCredits === null && (
         <p role="status" className="text-sm text-muted-foreground">
           Saldo da API indisponível. Exibindo o último valor informado, quando disponível.
@@ -120,9 +115,9 @@ export default async function HerokuUsagePage() {
       )}
       <dl className="grid gap-3 sm:grid-cols-3">
         {[
-          ['Consumo estimado dos dynos', used],
+          ['Total da última fatura', amount(latestInvoice?.total)],
           [apiCredits === null ? 'Saldo de créditos informado' : 'Créditos ativos via API', credits],
-          ['Restante estimado do orçamento mensal', remaining],
+          ['Orçamento mensal configurado', budget],
         ].map(([label, value]) => (
           <div key={String(label)} className="rounded-lg border bg-card p-4">
             <dt className="text-sm text-muted-foreground">{label}</dt>
@@ -130,27 +125,25 @@ export default async function HerokuUsagePage() {
           </div>
         ))}
       </dl>
-      {percent !== null && (
-        <div className="space-y-2">
-          <progress className="w-full" aria-label="Uso do orçamento mensal" value={Math.min(100, percent)} max={100} />
-          <p className={percent >= 80 ? 'font-semibold text-amber-400' : 'text-muted-foreground'}>
-            {percent}% do orçamento de {money(budget)} usado na estimativa. O orçamento do painel não interrompe cobranças.
-          </p>
-        </div>
+      {latestInvoice && (
+        <p className="text-sm text-muted-foreground">
+          Fatura de {latestInvoice.period_start} a {latestInvoice.period_end}.
+          Bruto {money(amount(latestInvoice.charges_total))}. Créditos aplicados {money(amount(latestInvoice.credits_total, true))}.
+        </p>
       )}
       <section className="space-y-2 rounded-lg border bg-card p-4">
         <h2 className="text-lg font-semibold">Estimativa de dynos deste app</h2>
-        {estimate ? (
+        {estimate !== null ? (
           <>
-            <p>Estimativa acumulada {money(estimate.elapsed)}. Projeção mensal {money(estimate.monthly)}.</p>
+            <p>Projeção mensal {money(estimate)}.</p>
             <p className="text-sm text-muted-foreground">
-              Considera os dynos configurados agora como se estivessem ativos desde o início do mês.
+              Projeta um mês inteiro com os dynos configurados agora.
               Exclui adicionais, execuções avulsas e outros apps. Confira o Billing para o valor oficial.
             </p>
           </>
         ) : <p className="text-sm text-muted-foreground">Estimativa indisponível para esta autorização ou tipo de dyno.</p>}
       </section>
-      <a className="underline" href="https://dashboard.heroku.com/account/billing">Abrir Billing no Heroku</a>
+      <a className="underline" href="https://dashboard.heroku.com/account/billing">Ver consumo atual no Billing do Heroku</a>
       <section className="space-y-3">
         <h2 className="text-lg font-semibold">Histórico de faturas</h2>
         {history === null ? (
@@ -162,7 +155,7 @@ export default async function HerokuUsagePage() {
             <li key={invoice.number} className="rounded-lg border p-3">
               <div>{invoice.period_start} a {invoice.period_end}</div>
               <div className="text-sm text-muted-foreground">
-                Bruto {money(amount(invoice.charges_total))} | Créditos aplicados {money(amount(invoice.credits_total))} | Total {money(amount(invoice.total))}
+                Bruto {money(amount(invoice.charges_total))} | Créditos aplicados {money(amount(invoice.credits_total, true))} | Total {money(amount(invoice.total))}
               </div>
             </li>
           ))}</ul>
