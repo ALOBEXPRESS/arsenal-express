@@ -55,7 +55,10 @@ export function useAssets(projectId: string) {
         })
       }
 
-      await Promise.all(rows.filter(a => a.metadata?.storage_provider === 'r2').map(async a => { urlByPath.set(a.storage_path, await mediaUrl(a)) }))
+      await Promise.allSettled(rows.filter(asset => asset.metadata?.storage_provider === 'r2').map(async asset => {
+        const url = await mediaUrl(asset, AbortSignal.timeout(15000))
+        urlByPath.set(asset.storage_path, url)
+      }))
 
       // Map DB columns to frontend fields ('kind' -> 'type', 'duration_seconds' -> 'duration')
       // Restore original_type from metadata if it was 'asset'

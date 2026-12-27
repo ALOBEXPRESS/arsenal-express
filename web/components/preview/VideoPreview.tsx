@@ -31,6 +31,7 @@ import { useSFXManifest } from '@/hooks/useSFXManifest'
 
 interface VideoPreviewProps {
   loadingMedia?: boolean
+  onRetryMedia?: () => Promise<void>
   active?: boolean
   scenes: Scene[]
   assets: Asset[]
@@ -112,6 +113,7 @@ function syncMedia(el: HTMLMediaElement, local: number, rate: number, playing: b
 
 export function VideoPreview({
   loadingMedia = false,
+  onRetryMedia,
   active = true,
   scenes,
   assets,
@@ -166,6 +168,9 @@ export function VideoPreview({
   const sceneEnd = totalDuration(timeline)
   const [isPlaying, setIsPlaying] = useState(false)
   const [framePending, setFramePending] = useState(false)
+  const [mediaFailure, setMediaFailure] = useState(false)
+  const [retryingMedia, setRetryingMedia] = useState(false)
+  const [mediaRevision, setMediaRevision] = useState(0)
   const [isBuffering, setIsBuffering] = useState(false)
   const bufferingRef = useRef(false)
   const [bufferedRanges, setBufferedRanges] = useState<{ start: number; end: number }[]>([])
@@ -413,6 +418,9 @@ export function VideoPreview({
     let lastUi = 0
     let lastIdx = -1
     let lastBufferUi = 0
+    let pendingSince: number | null = null
+    let pendingKey = ''
+    let timedOut = false
     const tick = (now: number) => {
       const dt = (now - last) / 1000
       last = now
@@ -425,13 +433,34 @@ export function VideoPreview({
       const sourceEnd = activeItem ? Math.min(activeItem.videoAsset?.duration || Infinity, Number(activeItem.scene.metadata?.trim_end) || Infinity) : Infinity
       const needsVideo = !!activeItem?.videoAsset && currentTime < sceneEnd && sourceTime < sourceEnd - 0.02
       const still = activeHost?.querySelector('img')
-      const pendingFrame = needsVideo ? !video?.error && (!video || video.readyState < 2) : !!still && !still.complete
-      setFramePending(pendingFrame)
+      const pendingFrame = needsVideo ? !video || video.readyState < 2 : !!still && !still.complete
       const narration = narrationAt(primaryNarration, currentTime)
-      const waiting = playingRef.current && (
+      const waitingForPlayback = playingRef.current && (
         (needsVideo && (!video || video.readyState < 3 || video.seeking)) ||
         (!!narration && (!audioRef.current || audioRef.current.dataset.asset !== narration.asset_id || audioRef.current.readyState < 3 || audioRef.current.seeking))
       )
+      const audio = audioRef.current
+      const unavailable = (needsVideo && (!!video?.error || !activeItem?.videoAsset?.url)) ||
+        (!!still && still.complete && still.naturalWidth === 0) ||
+        (playingRef.current && !!narration && audio?.dataset.asset === narration.asset_id && !!audio.error)
+      const key = `${activeIndex}:${video?.currentSrc || still?.src || ''}:${narration?.asset_id || ''}`
+      if (key !== pendingKey) {
+        pendingKey = key
+        pendingSince = null
+        timedOut = false
+      }
+      if (pendingFrame || waitingForPlayback) pendingSince ??= now
+      else pendingSince = null
+
+      if (pendingSince !== null && now - pendingSince >= 15000) timedOut = true
+      const failed = unavailable || timedOut
+      setMediaFailure(failed)
+      setFramePending(!failed && pendingFrame)
+      const waiting = !failed && waitingForPlayback
+      if (failed && playingRef.current) {
+        playingRef.current = false
+        setIsPlaying(false)
+      }
       if (bufferingRef.current !== waiting) { bufferingRef.current = waiting; setIsBuffering(waiting) }
       if (now - lastBufferUi > 250) {
         lastBufferUi = now
@@ -486,7 +515,7 @@ export function VideoPreview({
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [sync, total, primaryNarration, publishTime, timeline, TRANSITION, loopRange, start, end])
+  }, [sync, total, primaryNarration, publishTime, timeline, TRANSITION, loopRange, start, end, mediaRevision])
 
   // Pause everything on unmount
   useEffect(() => {
@@ -681,7 +710,22 @@ export function VideoPreview({
           else {const item=timeline[sceneAt(timeline,clockRef.current)];if(item&&clockRef.current<item.start+item.duration)onSelectScene?.(item.scene.id)}
         }}
       >
-        {(loadingMedia || framePending || isBuffering) && <div role="status" className="pointer-events-none absolute inset-0 z-40 grid place-items-center"><span className="flex items-center gap-2 rounded-md bg-black/80 px-3 py-2 text-xs text-white"><Loader2 className="h-4 w-4 text-brand-cyan motion-safe:animate-spin" />Carregando mídia…</span></div>}
+        {mediaFailure && !retryingMedia ? (
+          <div className="absolute inset-0 z-40 grid place-items-center pointer-events-none">
+            <div className="pointer-events-auto rounded-md bg-black/90 p-3 text-center text-xs text-white" onClick={event => event.stopPropagation()}>
+              <p role="status">Não foi possível carregar a mídia desta cena.</p>
+              <button type="button" className="mt-2 underline" onClick={async () => {
+                setRetryingMedia(true)
+                try {
+                  await onRetryMedia?.()
+                  setMediaRevision(revision => revision + 1)
+                } finally {
+                  setRetryingMedia(false)
+                }
+              }}>Tentar novamente</button>
+            </div>
+          </div>
+        ) : (loadingMedia || framePending || isBuffering || retryingMedia) && <div role="status" className="pointer-events-none absolute inset-0 z-40 grid place-items-center"><span className="flex items-center gap-2 rounded-md bg-black/80 px-3 py-2 text-xs text-white"><Loader2 className="h-4 w-4 text-brand-cyan motion-safe:animate-spin" />Carregando mídia…</span></div>}
         {/* Stage = the actual output frame (9:16, 16:9…). Clips fill it (cover) and animations
             zoom INSIDE it — same framing the CapCut export uses. */}
         <div
@@ -705,7 +749,7 @@ export function VideoPreview({
             return (
               // layer: opacity + transition scale (only during the short transition window)
               <div
-                key={slot}
+                key={`${slot}:${mediaRevision}`}
                 className="absolute inset-0"
                 style={{ opacity, zIndex: isCurrent ? 2 : 1, transform: extra !== 1 ? `scale(${extra.toFixed(4)})` : undefined }}
               >
@@ -1004,7 +1048,7 @@ export function VideoPreview({
           )}
         </div>
 
-        <audio ref={audioRef} preload="auto" className="hidden" />
+        <audio key={mediaRevision} ref={audioRef} preload="auto" className="hidden" />
         {audioClips.map((c) => {
           // Check if it's a SFX pseudo-asset
           let audioUrl: string | undefined

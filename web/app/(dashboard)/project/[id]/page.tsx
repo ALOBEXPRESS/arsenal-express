@@ -84,7 +84,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
   const [savingNavigation, setSavingNavigation] = useState(false)
   const { data: project, isLoading, error } = useProject(id)
   const { data: scenes, isLoading: scenesLoading } = useScenes(id)
-  const { data: assets, isLoading: loadingAssets } = useAssets(id)
+  const { data: assets, isLoading: loadingAssets, refetch: refetchAssets } = useAssets(id)
   const [activeSub, setActiveSubState] = useState<string>(MAIN_SUB)
   useEffect(() => {
     const saved = new URLSearchParams(window.location.search).get('sequence') || localStorage.getItem(`syncexpress.sub.${id}`)
@@ -494,6 +494,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                 <div className={cn('min-h-0 flex-1',monitorTab !== 'sequence' && 'hidden')}>
                 <VideoPreview
                   loadingMedia={loadingAssets || scenesLoading}
+                  onRetryMedia={async () => { await refetchAssets() }}
                   active={monitorTab === 'sequence'}
                   key={subId}
                   scenes={subScenes}

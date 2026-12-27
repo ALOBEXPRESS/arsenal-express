@@ -2,9 +2,9 @@ import { createClient } from '@/lib/supabase/client'
 import type { Asset } from '@/types/project'
 
 /** Resolve a fresh authorized URL; signed URLs must not be persisted as file identities. */
-export async function mediaUrl(asset: Pick<Asset, 'id' | 'storage_path' | 'metadata'>): Promise<string> {
+export async function mediaUrl(asset: Pick<Asset, 'id' | 'storage_path' | 'metadata'>, signal?: AbortSignal): Promise<string> {
   if (asset.metadata?.storage_provider === 'r2') {
-    const response = await fetch(`/api/media/${encodeURIComponent(asset.id)}/url`, { cache: 'no-store' })
+    const response = await fetch(`/api/media/${encodeURIComponent(asset.id)}/url`, { cache: 'no-store', signal })
     const data = await response.json()
     if (!response.ok || !data.url) throw new Error(data.error || 'Falha ao acessar mídia')
     return data.url
