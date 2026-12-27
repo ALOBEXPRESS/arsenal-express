@@ -131,7 +131,28 @@ export function useTracks(projectId: string, subId: string) {
       for (const key of keys) if (Object.prototype.hasOwnProperty.call(patch, key) && patch[key] !== current[key]) { Object.assign(before, { [key]: current[key] }); Object.assign(after, { [key]: patch[key] }) }
       if (Object.keys(after).length) window.dispatchEvent(new CustomEvent('overlay-crop-edit', { detail: { projectId, subId, id, before, after } }))
     }
-    commit(s => image ? { image_overlays: s.image_overlays.map(o => o.id === id ? { ...o, ...patch } : o) } : { overlays: s.overlays.map(o => o.id === id ? { ...o, ...patch } : o) })
+    commit(s => {
+      const overlays = image ? s.image_overlays : s.overlays
+      const selected = overlays.find(overlay => overlay.id === id)
+      if (!selected) return {}
+
+      const pairedBar = selected.assembly_bar && patch.hidden !== undefined
+        ? overlays.find(overlay =>
+            overlay.id !== id &&
+            overlay.assembly_bar &&
+            overlay.assembly_bar !== selected.assembly_bar &&
+            overlay.asset_id === selected.asset_id &&
+            Math.abs(overlay.start - selected.start) < 0.001 &&
+            Math.abs(overlay.duration - selected.duration) < 0.001)
+        : undefined
+
+      const updated = overlays.map(overlay => {
+        if (overlay.id === id) return { ...overlay, ...patch }
+        if (overlay.id === pairedBar?.id) return { ...overlay, hidden: patch.hidden }
+        return overlay
+      })
+      return image ? { image_overlays: updated } : { overlays: updated }
+    })
   }, [read, subId, projectId, commit])
 
   const api = useMemo(
