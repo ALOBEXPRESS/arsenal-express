@@ -1,7 +1,7 @@
 import { GetObjectCommand, PutObjectCommand, NoSuchKey } from '@aws-sdk/client-s3'
 import { z } from 'zod'
 import { createClient } from '@/lib/supabase/server'
-import { client, signR2Read, signR2Upload, deleteR2Object } from '@/lib/storage/r2'
+import { client, resolveDestination, signR2Read, signR2Upload, deleteR2Object } from '@/lib/storage/r2'
 
 const fileId = z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/)
 const command = z.discriminatedUnion('action', [
@@ -199,9 +199,9 @@ export async function POST(request: Request) {
     }
   }
   const prefix = 'creator-panel/' + user.id + '/'
-  const { s3, bucket } = client()
-  const index = { Bucket: bucket, Key: prefix + 'index.json' }
   try {
+    const { s3, bucket } = client(await resolveDestination(null))
+    const index = { Bucket: bucket, Key: prefix + 'index.json' }
     if (input.action === 'load' || input.action === 'save') {
       const rpc = await supabase.rpc('creator_panel_state', input.action === 'save'
         ? { expected: input.version, payload: input.data }

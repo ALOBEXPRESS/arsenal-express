@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { ArrowLeft, KeyRound, Eye, EyeOff } from 'lucide-react'
+import { R2Settings } from '@/components/R2Settings'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { confirmDialog } from '@/components/ui/confirm'
@@ -21,6 +22,7 @@ const baseProviders = [
 ]
 
 export default function ApiKeysPage() {
+  const [isAdmin, setIsAdmin] = useState(false)
   const [keys, setKeys] = useState<KeyStatus[]>([])
   const [newAccountKey, setNewAccountKey] = useState('')
   const [accountName, setAccountName] = useState('')
@@ -48,6 +50,7 @@ export default function ApiKeysPage() {
     const response = await fetch('/api/settings/api-keys', { cache: 'no-store' })
     const data = await response.json()
     if (!response.ok) throw Error(data.error || 'Não foi possível carregar as configurações.')
+    setIsAdmin(data.isAdmin === true)
     setKeys(data.keys)
     setError('')
   }
@@ -163,6 +166,7 @@ export default function ApiKeysPage() {
       <input required type="password" autoComplete="new-password" minLength={20} maxLength={1024} placeholder="Chave de API da nova conta" aria-label="Chave de API da nova conta" value={newAccountKey} disabled={busy !== null} onChange={e => setNewAccountKey(e.target.value)} />
       <Button type="submit" variant="outline" disabled={loading || busy !== null || !!error || newAccountKey.trim().length < 20}>Adicionar conta</Button>
     </form>
+    {isAdmin && <R2Settings returnTo={returnTo} />}
     {baseProviders.map(service => (
       <details key={service.id} id={'service-' + service.id} className="rounded-xl border border-border bg-surface-1">
         <summary className="cursor-pointer rounded-xl px-5 py-4 font-display text-lg font-semibold focus-visible:outline-primary">{service.title}</summary>

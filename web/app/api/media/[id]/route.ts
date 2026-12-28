@@ -29,9 +29,9 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
     }
     if (asset.metadata?.storage_provider === 'r2') {
       const admin=storageAdmin()
-      const {data:reservation}=await admin.from('media_storage_reservations').select('id,object_key,expires_at').eq('asset_id',id).eq('user_id',user.id).single()
+      const {data:reservation}=await admin.from('media_storage_reservations').select('id,object_key,destination_id,expires_at').eq('asset_id',id).eq('user_id',user.id).single()
       if(!reservation) throw new Error('Mídia sem reserva autorizada')
-      await deleteR2Object(reservation.object_key)
+      await deleteR2Object(reservation.object_key, reservation.destination_id)
       const {error}=await admin.from('media_storage_reservations').update({state:'deleting'}).eq('id',reservation.id)
       if(error) throw error
     }

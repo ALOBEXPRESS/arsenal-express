@@ -24,7 +24,7 @@ export async function GET(){
    return fallback ? [{ provider, last_four: fallback.slice(-4), updated_at: null, source: 'server' }] : []
  })
  const accounts = (data || []).filter(row => row.provider !== 'openai' && row.provider !== 'google').map(row => ({ ...row, source: 'personal' }))
- return NextResponse.json({keys: [...keys, ...accounts]},{headers:{'Cache-Control':'private, no-store'}})
+ return NextResponse.json({keys: [...keys, ...accounts], isAdmin: user.isAdmin},{headers:{'Cache-Control':'private, no-store'}})
 }
 /** A fresh password check is required for each reveal. The current session is untouched. */
 export async function POST(request: Request) {

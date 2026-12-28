@@ -15,9 +15,9 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   try {
     let url: string
     if (asset.storage_provider === 'r2') {
-      const {data:reservation}=await storageAdmin().from('media_storage_reservations').select('object_key').eq('asset_id',id).eq('user_id',user.id).eq('state','complete').single()
+      const {data:reservation}=await storageAdmin().from('media_storage_reservations').select('object_key,destination_id').eq('asset_id',id).eq('user_id',user.id).eq('state','complete').single()
       if(!reservation) throw new Error('Mídia não autorizada')
-      url = await signR2Read(reservation.object_key)
+      url = await signR2Read(reservation.object_key, reservation.destination_id)
     }
     else {
       const { data, error } = await supabase.storage.from('media').createSignedUrl(asset.storage_path, 900)

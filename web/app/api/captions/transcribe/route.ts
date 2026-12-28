@@ -3,6 +3,7 @@ import {NextResponse} from 'next/server'
 import {z} from 'zod'
 import {createClient} from '@/lib/supabase/server'
 import {effectiveApiKey} from '@/lib/apiCredentials'
+import {storageAdmin} from '@/lib/storage/admin'
 import {signR2Read} from '@/lib/storage/r2'
 export const runtime='nodejs'
 export const maxDuration=60
@@ -27,7 +28,12 @@ export async function POST(request:Request){
  if(!key)return NextResponse.json({error:'Configure sua chave OpenAI em Configurações → Chaves de API para transcrever e gerar legendas.'},{status:428})
  try{
  let url:string
- if(asset.metadata?.storage_provider==='r2')url=await signR2Read(asset.storage_path)
+ if(asset.metadata?.storage_provider==='r2'){
+   const {data:reservation}=await storageAdmin().from('media_storage_reservations').select('object_key,destination_id')
+     .eq('asset_id',asset.id).eq('user_id',user.id).eq('state','complete').single()
+   if(!reservation)throw Error('Mídia indisponível.')
+   url=await signR2Read(reservation.object_key,reservation.destination_id)
+ }
  else{const {data,error}=await client.storage.from('media').createSignedUrl(asset.storage_path,300);if(error||!data)throw Error('Não foi possível abrir o arquivo.');url=data.signedUrl}
  const media=await fetch(url,{signal:AbortSignal.timeout(20000)})
  if(!media.ok||!media.body)throw Error('Não foi possível baixar o áudio.')

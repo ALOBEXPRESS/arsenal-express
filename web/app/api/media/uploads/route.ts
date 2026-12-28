@@ -17,10 +17,10 @@ export async function POST(request: Request) {
     if (!project) return NextResponse.json({ error: 'Projeto não encontrado' }, { status: 404 })
     await cleanupStorage()
     const admin = storageAdmin()
-    const { data: reservation, error } = await admin.rpc('reserve_media_storage', { p_user_id: user.id, p_project_id: project.id, p_size_bytes: body.size })
+    const { data: reservation, error } = await admin.rpc('reserve_project_media', { p_user_id: user.id, p_project_id: project.id, p_size_bytes: body.size })
     if (error) return NextResponse.json({ error: error.message.includes('limite') || error.message.includes('Limite') ? 'Limite de armazenamento atingido. Libere espaço para continuar.' : 'Não foi possível reservar espaço para o arquivo.' }, { status: 409 })
     try {
-      const url = await signR2Upload(reservation.object_key, body.contentType, body.size)
+      const url = await signR2Upload(reservation.object_key, body.contentType, body.size, reservation.destination_id)
       return NextResponse.json({ reservationId: reservation.id, url, key: reservation.object_key }, { headers: { 'Cache-Control': 'private, no-store' } })
     } catch {
       // No upload URL has been issued, so no object can exist for this reservation.
