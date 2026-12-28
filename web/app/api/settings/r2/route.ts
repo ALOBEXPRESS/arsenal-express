@@ -35,10 +35,10 @@ export async function GET() {
   const db = storageAdmin()
   const [destinations, projects] = await Promise.all([
     db.from('r2_destinations').select('id,name,account,bucket,legacy').order('name'),
-    db.from('projects').select('id,name,project_r2_destinations(destination_id)').eq('user_id', userId).order('name'),
+    db.from('projects').select('id,name,config,project_r2_destinations(destination_id)').eq('user_id', userId).order('name'),
   ])
   if (destinations.error || projects.error) return reply({ error: 'Falha ao consultar os destinos.' }, 503)
-  return reply({ destinations: destinations.data, projects: projects.data.map(project => {
+  return reply({ destinations: destinations.data, projects: projects.data.filter(project => !project.config?.archived_into).map(project => {
     const pref = project.project_r2_destinations
     return { id: project.id, title: project.name, destinationId: (Array.isArray(pref) ? pref[0] : pref)?.destination_id ?? null }
   }) })
@@ -69,8 +69,8 @@ export async function POST(request: Request) {
   const command = parsed.data
   const db = storageAdmin()
   if (command.action === 'select') {
-    const { data } = await db.from('projects').select('id').eq('id', command.projectId).eq('user_id', userId).single()
-    if (!data) return reply({ error: 'Projeto indisponível.' }, 404)
+    const { data } = await db.from('projects').select('id,config').eq('id', command.projectId).eq('user_id', userId).single()
+    if (!data || data.config?.archived_into) return reply({ error: 'Projeto indisponível.' }, 404)
     const prefs = db.from('project_r2_destinations')
     const { error } = command.destinationId
       ? await prefs.upsert({ project_id: data.id, destination_id: command.destinationId })
