@@ -188,10 +188,10 @@ export default function ApiKeysPage() {
           <p className="text-xs text-muted-foreground">{saved.source === 'server' ? 'Chave do servidor em uso pela sua conta de administrador.' : 'Chave pessoal em uso.'}{saved.updated_at ? ' Atualizada em ' + new Date(saved.updated_at).toLocaleDateString('pt-BR') + '.' : ''}</p>
           <label htmlFor={'configured-' + provider.id} className="block text-sm font-medium">Chave em uso</label>
           <div className="flex gap-2"><input id={'configured-' + provider.id} type="text" readOnly autoComplete="off" spellCheck={false} value={revealed[provider.id] || '••••••••••••' + saved.last_four} className="min-w-0 flex-1 rounded-md border border-border bg-surface-0 px-3 py-2 font-mono text-sm" />
-            <Button type="button" variant="outline" size="icon" disabled={busy !== null || !!error} aria-label={revealed[provider.id] ? 'Ocultar chave ' + provider.title : 'Revelar chave ' + provider.title} onClick={() => {
+            {saved.source === "personal" && <Button type="button" variant="outline" size="icon" disabled={busy !== null || !!error} aria-label={revealed[provider.id] ? 'Ocultar chave ' + provider.title : 'Revelar chave ' + provider.title} onClick={() => {
               if (revealed[provider.id]) setRevealed(old => ({ ...old, [provider.id]: '' }))
               else { setChallenge(provider.id); setPassword(''); setRevealError('') }
-            }}>{revealed[provider.id] ? <EyeOff /> : <Eye />}</Button></div>
+            }}>{revealed[provider.id] ? <EyeOff /> : <Eye />}</Button>}</div>
           {!editing[provider.id] && <Button type="button" variant="outline" onClick={() => setEditing(old => ({ ...old, [provider.id]: true }))}>Usar outra chave</Button>}
         </>}
         {(!saved || editing[provider.id]) && <form onSubmit={event => { event.preventDefault(); void save(provider.id) }} className="space-y-3">
@@ -205,7 +205,7 @@ export default function ApiKeysPage() {
         </div>
       </details>
     ))}
-    <p className="rounded-lg border border-border p-4 text-sm text-muted-foreground">Uma chave pessoal tem prioridade sobre a chave do servidor. Para revelar uma chave, confirme a senha da sua conta. Ela volta a ficar oculta após um minuto ou ao sair desta aba.</p>
+    <p className="rounded-lg border border-border p-4 text-sm text-muted-foreground">Uma chave pessoal tem prioridade sobre a chave do servidor. Para revelar uma chave pessoal, confirme a senha da sua conta. Ela volta a ficar oculta após um minuto ou ao sair desta aba.</p>
     <Dialog open={challenge !== null} onOpenChange={open => { if (!open) closeChallenge() }}>
       <DialogContent className="max-w-sm">
         <DialogHeader><DialogTitle>Confirme sua senha</DialogTitle><DialogDescription>Digite a senha da sua conta para revelar a chave {providers.find(p => p.id === challenge)?.title}.</DialogDescription></DialogHeader>

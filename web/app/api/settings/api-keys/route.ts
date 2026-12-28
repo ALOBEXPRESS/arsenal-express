@@ -4,7 +4,7 @@ import {z} from 'zod'
 import {createClient} from '@/lib/supabase/server'
 import {storageAdmin} from '@/lib/storage/admin'
 import { createClient as createAuthClient } from '@supabase/supabase-js'
-import { adminApiKey, effectiveApiKey } from '@/lib/apiCredentials'
+import { adminApiKey, personalApiKey } from '@/lib/apiCredentials'
 
 async function account(){
  const db=await createClient(),{data:{user}}=await db.auth.getUser()
@@ -42,7 +42,7 @@ export async function POST(request: Request) {
    const { data, error } = await auth.auth.signInWithPassword({ email: user.email, password: input.data.password })
    if (error?.status === 429) return fail('Muitas tentativas. Aguarde antes de tentar novamente.', 429)
    if (error || data.user?.id !== user.id) return fail('Não foi possível confirmar sua senha.', 403)
-   const key = await effectiveApiKey(user.id, input.data.provider, user.isAdmin)
+   const key = await personalApiKey(user.id, input.data.provider)
    if (!key) return fail('Nenhuma chave configurada para este provedor.', 404)
    return NextResponse.json({ key }, { headers })
  } catch {

@@ -1,3 +1,5 @@
+import { storageAdmin } from '@/lib/storage/admin'
+import { isAllowedOrigin } from '@/lib/requestOrigin'
 import { createClient } from '@/lib/supabase/server'
 import { NextRequest, NextResponse } from 'next/server'
 
@@ -18,7 +20,7 @@ export async function GET(request: NextRequest) {
     switch (action) {
       case 'check': {
         const feature = searchParams.get('feature')
-        if (!feature) {
+        if (!feature || !['tiktok_scheduler', 'syncexpress'].includes(feature)) {
           return NextResponse.json({ error: 'Feature não especificada' }, { status: 400 })
         }
 
@@ -29,9 +31,7 @@ export async function GET(request: NextRequest) {
         })
 
         // Verificar se é admin
-        const { data: isAdmin } = await supabase.rpc('is_admin', {
-          p_user_id: user.id,
-        })
+        const { data: isAdmin } = await supabase.rpc('is_system_admin')
 
         return NextResponse.json({
           hasAccess: hasAccess || isAdmin, // Admin sempre tem acesso
@@ -63,9 +63,7 @@ export async function GET(request: NextRequest) {
 
       case 'pending': {
         // Apenas admin
-        const { data: isAdmin } = await supabase.rpc('is_admin', {
-          p_user_id: user.id,
-        })
+        const { data: isAdmin } = await supabase.rpc('is_system_admin')
 
         if (!isAdmin) {
           return NextResponse.json({ error: 'Acesso negado' }, { status: 403 })
@@ -86,9 +84,7 @@ export async function GET(request: NextRequest) {
 
       case 'all_permissions': {
         // Apenas admin
-        const { data: isAdmin } = await supabase.rpc('is_admin', {
-          p_user_id: user.id,
-        })
+        const { data: isAdmin } = await supabase.rpc('is_system_admin')
 
         if (!isAdmin) {
           return NextResponse.json({ error: 'Acesso negado' }, { status: 403 })
@@ -111,7 +107,7 @@ export async function GET(request: NextRequest) {
     }
   } catch (error: any) {
     console.error('Erro na API feature-access:', error)
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ error: "Falha ao processar a solicitação." }, { status: 500 })
   }
 }
 
@@ -125,6 +121,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Não autenticado' }, { status: 401 })
   }
 
+  if (!isAllowedOrigin(request)) return NextResponse.json({ error: 'Origem inválida.' }, { status: 403 })
+  const { data: access } = await supabase.rpc('system_access_status')
+  if (!access?.allowed) return NextResponse.json({ error: 'Acesso negado.' }, { status: 403 })
+  const admin = storageAdmin()
   const body = await request.json()
   const { action } = body
 
@@ -133,7 +133,7 @@ export async function POST(request: NextRequest) {
       case 'request': {
         const { feature, reason } = body
 
-        if (!feature) {
+        if (!feature || !['tiktok_scheduler', 'syncexpress'].includes(feature)) {
           return NextResponse.json({ error: 'Feature não especificada' }, { status: 400 })
         }
 
@@ -148,7 +148,7 @@ export async function POST(request: NextRequest) {
         }
 
         // Verificar se já tem solicitação pendente
-        const { data: existingRequest } = await supabase
+        const { data: existingRequest } = await admin
           .from('feature_access_requests')
           .select('*')
           .eq('user_id', user.id)
@@ -161,7 +161,7 @@ export async function POST(request: NextRequest) {
         }
 
         // Criar solicitação
-        const { data: newRequest, error } = await supabase
+        const { data: newRequest, error } = await admin
           .from('feature_access_requests')
           .insert({
             user_id: user.id,
@@ -180,43 +180,14 @@ export async function POST(request: NextRequest) {
         const { requestId, expiresAt, notes } = body
 
         // Verificar se é admin
-        const { data: isAdmin } = await supabase.rpc('is_admin', {
-          p_user_id: user.id,
-        })
+        const { data: isAdmin } = await supabase.rpc('is_system_admin')
 
         if (!isAdmin) {
           return NextResponse.json({ error: 'Acesso negado' }, { status: 403 })
         }
 
-        // Buscar solicitação
-        const { data: req, error: reqError } = await supabase
-          .from('feature_access_requests')
-          .select('*')
-          .eq('id', requestId)
-          .single()
-
-        if (reqError || !req) {
-          return NextResponse.json({ error: 'Solicitação não encontrada' }, { status: 404 })
-        }
-
-        // Atualizar status da solicitação
-        await supabase
-          .from('feature_access_requests')
-          .update({
-            status: 'approved',
-            reviewed_by: user.id,
-            reviewed_at: new Date().toISOString(),
-            admin_notes: notes,
-          })
-          .eq('id', requestId)
-
-        // Criar permissão
-        const { error: permError } = await supabase.from('feature_permissions').insert({
-          user_id: req.user_id,
-          feature: req.feature,
-          granted_by: user.id,
-          expires_at: expiresAt || null,
-          notes,
+        const { error: permError } = await admin.rpc('approve_feature_request', {
+          p_id: requestId, p_admin: user.id, p_expires: expiresAt || null, p_notes: notes ?? null,
         })
 
         if (permError) throw permError
@@ -227,15 +198,13 @@ export async function POST(request: NextRequest) {
         const { requestId, adminNotes } = body
 
         // Verificar se é admin
-        const { data: isAdmin } = await supabase.rpc('is_admin', {
-          p_user_id: user.id,
-        })
+        const { data: isAdmin } = await supabase.rpc('is_system_admin')
 
         if (!isAdmin) {
           return NextResponse.json({ error: 'Acesso negado' }, { status: 403 })
         }
 
-        const { error } = await supabase
+        const { error } = await admin
           .from('feature_access_requests')
           .update({
             status: 'rejected',
@@ -243,7 +212,7 @@ export async function POST(request: NextRequest) {
             reviewed_at: new Date().toISOString(),
             admin_notes: adminNotes,
           })
-          .eq('id', requestId)
+          .eq('id', requestId).eq('status', 'pending').select('id').single()
 
         if (error) throw error
         return NextResponse.json({ success: true })
@@ -253,15 +222,13 @@ export async function POST(request: NextRequest) {
         const { userId, feature } = body
 
         // Verificar se é admin
-        const { data: isAdmin } = await supabase.rpc('is_admin', {
-          p_user_id: user.id,
-        })
+        const { data: isAdmin } = await supabase.rpc('is_system_admin')
 
         if (!isAdmin) {
           return NextResponse.json({ error: 'Acesso negado' }, { status: 403 })
         }
 
-        const { error } = await supabase
+        const { error } = await admin
           .from('feature_permissions')
           .delete()
           .eq('user_id', userId)
@@ -276,6 +243,6 @@ export async function POST(request: NextRequest) {
     }
   } catch (error: any) {
     console.error('Erro na API feature-access:', error)
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ error: "Falha ao processar a solicitação." }, { status: 500 })
   }
 }

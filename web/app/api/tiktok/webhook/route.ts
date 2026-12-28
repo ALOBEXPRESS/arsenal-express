@@ -16,7 +16,7 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json()
-    console.log('[webhook] Received:', JSON.stringify(body, null, 2))
+    if (!body?.data) return NextResponse.json({ error: 'Evento inválido.' }, { status: 400 })
 
     const { event, data } = body
 
@@ -54,7 +54,7 @@ export async function POST(request: NextRequest) {
 
       if (error) {
         console.error('[webhook] Error syncing account:', error)
-        return NextResponse.json({ error: error.message }, { status: 500 })
+        return NextResponse.json({ error: 'Falha ao atualizar o evento.' }, { status: 500 })
       }
 
       return NextResponse.json({ success: true, message: 'Account synced' })
@@ -77,7 +77,7 @@ export async function POST(request: NextRequest) {
 
       if (error) {
         console.error('[webhook] Error updating post:', error)
-        return NextResponse.json({ error: error.message }, { status: 500 })
+        return NextResponse.json({ error: 'Falha ao atualizar o evento.' }, { status: 500 })
       }
 
       return NextResponse.json({ success: true, message: 'Post updated' })
@@ -97,7 +97,7 @@ export async function POST(request: NextRequest) {
 
       if (error) {
         console.error('[webhook] Error updating failed post:', error)
-        return NextResponse.json({ error: error.message }, { status: 500 })
+        return NextResponse.json({ error: 'Falha ao atualizar o evento.' }, { status: 500 })
       }
 
       return NextResponse.json({ success: true, message: 'Post marked as failed' })
@@ -108,7 +108,7 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     console.error('[webhook] Error processing webhook:', error)
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Internal server error' },
+      { error: 'Falha ao processar o evento.' },
       { status: 500 }
     )
   }

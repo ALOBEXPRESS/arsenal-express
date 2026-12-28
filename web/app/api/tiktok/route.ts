@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@/lib/supabase/server'
+import { tiktokAccess } from '@/lib/tiktokAccess'
+import { isAllowedOrigin } from '@/lib/requestOrigin'
 
 const POSTZEN_API_KEY = process.env.POSTZEN_API_KEY
 const POSTZEN_BASE_URL = 'https://api.postzen.dev'
@@ -27,7 +28,7 @@ async function postzen<T = any>(path: string, init: RequestInit = {}): Promise<T
   }
 
   if (!res.ok) {
-    console.error('[postzen]', path, res.status, text.slice(0, 500))
+    console.error('[postzen]', res.status)
     const msg = body?.error || body?.message || `PostZen respondeu ${res.status}`
     throw new Error(typeof msg === 'string' ? msg : JSON.stringify(msg))
   }
@@ -37,12 +38,9 @@ async function postzen<T = any>(path: string, init: RequestInit = {}): Promise<T
 
 export async function GET(request: NextRequest) {
   try {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const access = await tiktokAccess()
+    if (!access) return NextResponse.json({ error: 'Acesso negado.' }, { status: 403 })
+    const { user, db: supabase } = access
 
     const { searchParams } = new URL(request.url)
     const action = searchParams.get('action')
@@ -110,7 +108,7 @@ export async function GET(request: NextRequest) {
           const err = plat.errorMessage ?? plat.error ?? p.errorMessage
           if (err) patch.error_message = String(err)
 
-          await supabase.from('tiktok_posts').update(patch).eq('id', r.id)
+          await supabase.from('tiktok_posts').update(patch).eq('id', r.id).eq('user_id', user.id)
         } catch (e) {
           console.error('[postzen] analytics fetch failed', r.postzen_post_id, e)
         }
@@ -152,9 +150,8 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({ error: 'Invalid action' }, { status: 400 })
   } catch (error) {
-    console.error('TikTok API GET error:', error)
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Internal server error' },
+      { error: 'Falha ao consultar ou atualizar o TikTok.' },
       { status: 500 }
     )
   }
@@ -162,15 +159,17 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const access = await tiktokAccess()
+    if (!access) return NextResponse.json({ error: 'Acesso negado.' }, { status: 403 })
+    const { user, db: supabase } = access
 
+    if (!isAllowedOrigin(request)) return NextResponse.json({ error: 'Origem inválida.' }, { status: 403 })
     const body = await request.json()
     const { action, ...data } = body
+
+    if (['sync_accounts', 'get_connect_url'].includes(action) && !access.isAdmin) {
+      return NextResponse.json({ error: 'Apenas o administrador pode conectar contas.' }, { status: 403 })
+    }
 
     // Sincronizar contas da PostZen com Supabase
     if (action === 'sync_accounts') {
@@ -196,7 +195,7 @@ export async function POST(request: NextRequest) {
 
         const id = byRemote.get(a._id)
         const q = id
-          ? supabase.from('tiktok_accounts').update(row).eq('id', id)
+          ? supabase.from('tiktok_accounts').update(row).eq('id', id).eq('user_id', user.id)
           : supabase.from('tiktok_accounts').insert(row)
 
         const { error } = await q
@@ -241,6 +240,9 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'Conta não encontrada' }, { status: 404 })
       }
 
+      if (typeof videoUrl !== 'string' || !videoUrl.startsWith('https://') || videoUrl.includes('/tiktok-videos/')) {
+        return NextResponse.json({ error: 'Use um vídeo do PostZen ou um link HTTPS estável.' }, { status: 400 })
+      }
       const scheduledIso = scheduledAt ? new Date(scheduledAt).toISOString() : null
       const postBody: any = {
         content: caption,
@@ -354,7 +356,7 @@ export async function POST(request: NextRequest) {
           const err = plat.errorMessage ?? plat.error ?? p.errorMessage
           if (err) patch.error_message = String(err)
 
-          await supabase.from('tiktok_posts').update(patch).eq('id', r.id)
+          await supabase.from('tiktok_posts').update(patch).eq('id', r.id).eq('user_id', user.id)
           updated++
         } catch (e) {
           console.error('[postzen] refresh failed', r.postzen_post_id, e)
@@ -366,9 +368,8 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ error: 'Invalid action' }, { status: 400 })
   } catch (error) {
-    console.error('TikTok API POST error:', error)
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Internal server error' },
+      { error: 'Falha ao consultar ou atualizar o TikTok.' },
       { status: 500 }
     )
   }

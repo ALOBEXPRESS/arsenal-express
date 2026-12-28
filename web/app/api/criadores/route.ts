@@ -1,7 +1,8 @@
 import { GetObjectCommand, PutObjectCommand, NoSuchKey } from '@aws-sdk/client-s3'
 import { z } from 'zod'
 import { createClient } from '@/lib/supabase/server'
-import { client, resolveDestination, signR2Read, signR2Upload, deleteR2Object } from '@/lib/storage/r2'
+import { client, resolveDestination, signR2Read } from '@/lib/storage/r2'
+import { prepareCreatorUpload, completeCreatorUpload, deleteCreatorFile } from '@/lib/storage/creatorFiles'
 
 const fileId = z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/)
 const command = z.discriminatedUnion('action', [
@@ -17,6 +18,7 @@ const command = z.discriminatedUnion('action', [
   }) }),
   z.object({ action: z.literal('read'), id: fileId }),
   z.object({ action: z.literal('delete'), id: fileId }),
+  z.object({ action: z.literal('complete'), id: fileId }),
   z.object({ action: z.literal('upload'), id: fileId, size: z.number().int().positive().max(1024 ** 3),
     type: z.string().regex(/^(image|video)\/[a-z0-9.+-]+$/i) }),
 ])
@@ -241,9 +243,9 @@ export async function POST(request: Request) {
     }
     const key = prefix + 'files/' + input.id
     if (input.action === 'read') return Response.json({ url: await signR2Read(key) })
-    if (input.action === 'upload') return Response.json({ url: await signR2Upload(key, input.type, input.size) })
-    await deleteR2Object(key)
-    return Response.json({ ok: true })
+    if (input.action === 'upload') return await prepareCreatorUpload(user.id, input.id, input.type, input.size)
+    if (input.action === 'complete') return await completeCreatorUpload(user.id, key)
+    return await deleteCreatorFile(user.id, key)
   } catch (error) {
     if (input.action === 'load' && error instanceof NoSuchKey) return Response.json({
       version: null, data: { creators: [], videos: [], settings: [] },

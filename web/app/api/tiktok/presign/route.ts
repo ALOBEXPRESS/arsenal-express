@@ -1,149 +1,53 @@
-import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@/lib/supabase/server'
+import { isAllowedOrigin } from '@/lib/requestOrigin'
+import { tiktokAccess } from '@/lib/tiktokAccess'
+import { authorizeUpload, readUpload, exactSizeStream, VIDEO_TYPES, MAX_VIDEO_SIZE } from '@/lib/tiktokUpload'
 
-const POSTZEN_API_KEY = process.env.POSTZEN_API_KEY!
-const POSTZEN_BASE_URL = 'https://api.postzen.dev'
+const headers = { 'Cache-Control': 'private, no-store' }
+const fail = (error: string, status: number) => Response.json({ error }, { status, headers })
 
-// POST /api/tiktok/presign - Solicitar presigned URL
-export async function POST(request: NextRequest) {
+export async function POST(request: Request) {
+  if (!isAllowedOrigin(request)) return fail('Origem inválida.', 403)
+  const access = await tiktokAccess()
+  if (!access) return fail('Acesso negado.', 403)
+  const { filename, contentType, size } = await request.json().catch(() => null) ?? {}
+  if (typeof filename !== 'string' || !filename.trim() || filename.length > 500 ||
+      !VIDEO_TYPES.includes(contentType) || !Number.isSafeInteger(size) || size < 1 || size > MAX_VIDEO_SIZE) {
+    return fail('Confira o formato e o tamanho do vídeo.', 400)
+  }
   try {
-    const supabase = await createClient()
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
-
-    if (!user) {
-      return NextResponse.json({ error: 'Não autenticado' }, { status: 401 })
-    }
-
-    const { filename, contentType } = await request.json()
-
-    if (!filename || !contentType) {
-      return NextResponse.json(
-        { error: 'filename e contentType são obrigatórios' },
-        { status: 400 }
-      )
-    }
-
-    // Validar tipo de arquivo
-    const allowedTypes = [
-      'video/mp4',
-      'video/mpeg',
-      'video/quicktime',
-      'video/x-msvideo',
-      'video/webm',
-      'video/x-m4v',
-    ]
-
-    if (!allowedTypes.includes(contentType)) {
-      return NextResponse.json(
-        { error: 'Tipo de arquivo inválido. Use MP4, MPEG, MOV, AVI, WEBM ou M4V' },
-        { status: 400 }
-      )
-    }
-
-    // Solicitar presigned URL do PostZen
-    const response = await fetch(`${POSTZEN_BASE_URL}/v1/media/presign`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${POSTZEN_API_KEY}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        filename,
-        contentType,
-      }),
+    const response = await fetch('https://api.postzen.dev/v1/media/presign', {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000),
+      headers: { Authorization: 'Bearer ' + process.env.POSTZEN_API_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filename, contentType }),
     })
-
-    if (!response.ok) {
-      const error = await response.json()
-      console.error('[presign] PostZen error:', error)
-      return NextResponse.json(
-        { error: error.message || 'Erro ao solicitar upload URL' },
-        { status: response.status }
-      )
-    }
-
+    if (!response.ok) throw new Error()
     const data = await response.json()
-
-    return NextResponse.json({
-      uploadUrl: data.uploadUrl,
-      publicUrl: data.publicUrl,
-      mediaId: data.mediaId,
-      expiresAt: data.expiresAt,
-    })
-  } catch (error) {
-    console.error('[presign] Error:', error)
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Erro interno' },
-      { status: 500 }
-    )
+    if (new URL(data.publicUrl).protocol !== 'https:') throw new Error()
+    const ticket = authorizeUpload({ url: data.uploadUrl, userId: access.user.id, size, contentType })
+    return Response.json({ ticket, publicUrl: data.publicUrl, mediaId: data.mediaId }, { headers })
+  } catch {
+    return fail('Não foi possível preparar o envio ao PostZen.', 502)
   }
 }
 
-// PUT /api/tiktok/presign - Fazer upload do arquivo via proxy (evita CORS)
-export async function PUT(request: NextRequest) {
+export async function PUT(request: Request) {
+  if (!isAllowedOrigin(request)) return fail('Origem inválida.', 403)
+  const access = await tiktokAccess()
+  if (!access) return fail('Acesso negado.', 403)
+  const upload = readUpload(request.headers.get('x-upload-ticket') || '', access.user.id)
+  if (!upload) return fail('Autorização inválida ou expirada. Selecione o vídeo novamente.', 403)
+  const length = request.headers.get('content-length')
+  if (!request.body || (length !== null && Number(length) !== upload.size)) return fail('Tamanho incorreto.', 413)
   try {
-    const supabase = await createClient()
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
-
-    if (!user) {
-      return NextResponse.json({ error: 'Não autenticado' }, { status: 401 })
+    const options: RequestInit & { duplex: 'half' } = {
+      method: 'PUT', redirect: 'error', duplex: 'half', signal: AbortSignal.any([request.signal, AbortSignal.timeout(600000)]),
+      headers: { 'Content-Type': upload.contentType, 'Content-Length': String(upload.size) },
+      body: exactSizeStream(request.body, upload.size),
     }
-
-    // Pegar a uploadUrl dos query params
-    const { searchParams } = new URL(request.url)
-    const uploadUrl = searchParams.get('url')
-    const contentType = searchParams.get('contentType')
-
-    if (!uploadUrl || !contentType) {
-      return NextResponse.json(
-        { error: 'url e contentType são obrigatórios' },
-        { status: 400 }
-      )
-    }
-
-    // Receber o arquivo como stream
-    const fileBuffer = await request.arrayBuffer()
-
-    console.log('[upload-proxy] Uploading to PostZen:', {
-      uploadUrl: uploadUrl.split('?')[0], // Log sem query params
-      size: fileBuffer.byteLength,
-      contentType,
-    })
-
-    // Fazer PUT para a URL presigned do PostZen
-    const response = await fetch(uploadUrl, {
-      method: 'PUT',
-      headers: {
-        'Content-Type': contentType,
-      },
-      body: fileBuffer,
-    })
-
-    if (!response.ok) {
-      const errorText = await response.text()
-      console.error('[upload-proxy] PostZen upload error:', {
-        status: response.status,
-        statusText: response.statusText,
-        error: errorText,
-      })
-      return NextResponse.json(
-        { error: `Upload falhou: ${response.status} ${response.statusText}` },
-        { status: response.status }
-      )
-    }
-
-    console.log('[upload-proxy] Upload successful')
-
-    return NextResponse.json({ success: true })
-  } catch (error) {
-    console.error('[upload-proxy] Error:', error)
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Erro interno' },
-      { status: 500 }
-    )
+    const response = await fetch(upload.url, options)
+    if (!response.ok) throw new Error()
+    return Response.json({ success: true }, { headers })
+  } catch {
+    return fail('Falha ao enviar o vídeo ao PostZen.', 502)
   }
 }

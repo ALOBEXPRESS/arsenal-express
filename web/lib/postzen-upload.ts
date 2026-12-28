@@ -1,11 +1,7 @@
-// Upload direto para PostZen usando presigned URL
-// Evita o limite de 4.5MB das API routes do Vercel
-
 export type PresignResponse = {
-  uploadUrl: string
+  ticket: string
   publicUrl: string
   mediaId: string
-  expiresAt: string
 }
 
 /**
@@ -13,14 +9,15 @@ export type PresignResponse = {
  */
 export async function requestPresignedUpload(
   filename: string,
-  contentType: string
+  contentType: string,
+  size: number
 ): Promise<PresignResponse> {
   const response = await fetch('/api/tiktok/presign', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ filename, contentType }),
+    body: JSON.stringify({ filename, contentType, size }),
   })
 
   if (!response.ok) {
@@ -37,7 +34,7 @@ export async function requestPresignedUpload(
  */
 export async function uploadToPostZen(
   file: File,
-  uploadUrl: string,
+  ticket: string,
   onProgress?: (progress: number) => void
 ): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -70,8 +67,8 @@ export async function uploadToPostZen(
     })
 
     // PUT via proxy para evitar CORS
-    const proxyUrl = `/api/tiktok/presign?url=${encodeURIComponent(uploadUrl)}&contentType=${encodeURIComponent(file.type)}`
-    xhr.open('PUT', proxyUrl)
+    xhr.open('PUT', '/api/tiktok/presign')
+    xhr.setRequestHeader('X-Upload-Ticket', ticket)
     xhr.send(file)
   })
 }
@@ -84,10 +81,10 @@ export async function uploadVideoToPostZen(
   onProgress?: (progress: number) => void
 ): Promise<{ publicUrl: string; mediaId: string }> {
   // 1. Solicitar presigned URL
-  const { uploadUrl, publicUrl, mediaId } = await requestPresignedUpload(file.name, file.type)
+  const { ticket, publicUrl, mediaId } = await requestPresignedUpload(file.name, file.type, file.size)
 
-  // 2. Upload direto para PostZen
-  await uploadToPostZen(file, uploadUrl, onProgress)
+  // 2. Upload via proxy para PostZen
+  await uploadToPostZen(file, ticket, onProgress)
 
   // 3. Retornar URL pública
   return { publicUrl, mediaId }

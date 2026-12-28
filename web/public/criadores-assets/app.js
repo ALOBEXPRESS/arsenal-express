@@ -191,7 +191,8 @@ async function panelRequest(action, fields = {}) {
     body: JSON.stringify({ action, ...fields }),
   });
   if (!response.ok) {
-    const message = response.status === 409 ? 'O painel mudou em outra aba. Recarregue antes de editar.'
+    const message = response.status === 413 ? 'Limite de armazenamento atingido.'
+      : response.status === 409 ? 'O painel mudou em outra aba. Recarregue antes de editar.'
       : response.status === 401 ? 'Sessão encerrada. Entre novamente.' : 'Falha ao acessar o armazenamento online.';
     toast(message, 'error', 8000);
     throw new Error(message);
@@ -234,6 +235,7 @@ const store = {
       const { url } = await panelRequest('upload', { id, size: blob.size, type: blob.type });
       const result = await fetch(url, { method: 'PUT', body: blob, headers: { 'Content-Type': blob.type } });
       if (!result.ok) throw new Error('Falha no envio do arquivo');
+      await panelRequest('complete', { id });
     } else {
       const item = structuredClone(value);
       await changePanel(data => upsert(data, name, item));

@@ -34,7 +34,7 @@ export async function signR2Read(key: string, id: string | null = null) {
 
 export async function signR2Upload(key: string, contentType: string, contentLength: number, id: string | null = null) {
   const { s3, bucket } = client(await resolveDestination(id))
-  return getSignedUrl(s3, new PutObjectCommand({ Bucket: bucket, Key: key, ContentType: contentType, ContentLength: contentLength }), { expiresIn: 300 })
+  return getSignedUrl(s3, new PutObjectCommand({ Bucket: bucket, Key: key, ContentType: contentType, ContentLength: contentLength }), { expiresIn: 300, signableHeaders: new Set(['content-length']) })
 }
 
 export async function statR2Object(key: string, id: string | null = null) {
