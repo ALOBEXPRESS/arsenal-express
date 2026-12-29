@@ -26,7 +26,7 @@ const instruction = `Você é montador de novelas brasileiras. Reconstrua a sequ
 2. Antes de mover qualquer cena, identifique ligações obrigatórias. Una frases cortadas (artigos com substantivos, enumerações, orações incompletas com continuações). Una perguntas com respostas, acusações com réplicas e palavras repetidas em reação à fala anterior. Nunca separe os pares ao ordenar blocos.
 3. Se os diálogos já se respondem em sequência e formam uma história, devolva exatamente a ordem original. Nunca embaralhe só para fazer uma sugestão. Caso contrário, ordene blocos por causa e consequência, introduzindo cada personagem e objeto antes de ser mencionado novamente. Apresentação de época e lugar abre o episódio. Chamadas ao público encerram o episódio, sempre depois do último acontecimento.
 4. Imagens são evidência secundária para cenas sem fala ou empates. Podem divergir do áudio. Narração separada, se existir, serve de referência.
-5. Confira a leitura final de ponta a ponta. Responda em JSON nesta ordem: summary (explique em português as ligações específicas entre números de cenas que fundamentam a montagem), order (lista de todos os números de 1 a N exatamente uma vez em ordem narrativa), uncertain (lista de números com encaixe incerto).`
+5. Confira a leitura final de ponta a ponta. Responda em JSON nesta ordem: summary (no máximo 2 frases curtas em português destacando dois encaixes decisivos pelos números, sem recontar a história), order (lista de todos os números de 1 a N exatamente uma vez em ordem narrativa), uncertain (lista de números com encaixe incerto).`
 
 export async function POST(request: Request) {
   const fail = (error: string, status: number) => Response.json({ error }, { status })
@@ -56,17 +56,20 @@ export async function POST(request: Request) {
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
       signal: AbortSignal.any([request.signal, AbortSignal.timeout(25000)]),
       body: JSON.stringify({
-        model: 'gpt-4.1', temperature: 0, max_tokens: 2000, response_format: { type: 'json_object' },
+        model: 'gpt-4.1', temperature: 0, max_tokens: 1000, response_format: { type: 'json_object' },
         messages: [{ role: 'system', content: instruction }, { role: 'user', content }],
       }),
     })
     if (!response.ok) return fail('A OpenAI não conseguiu gerar a proposta. Confira a chave e o saldo.', 502)
-    const proposal = result.parse(JSON.parse((await response.json()).choices?.[0]?.message?.content))
+    const choice = (await response.json()).choices?.[0]
+    if (choice?.finish_reason === 'length') return fail('A IA interrompeu a proposta antes de concluir a lista. Tente novamente.', 502)
+    const proposal = result.parse(JSON.parse(choice?.message?.content))
     const order = proposal.order.map(n => scenes[n - 1]?.id)
     resolveSceneOrder(scenes, order)
     const known = new Set(order)
     return Response.json({ ...proposal, order, uncertain: proposal.uncertain.map(n => scenes[n - 1]?.id).filter(id => known.has(id)) })
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && error.name === 'TimeoutError') return fail('A IA demorou demais para responder. Tente novamente.', 504)
     return fail('A IA não retornou uma ordem válida. Tente novamente.', 502)
   }
 }
