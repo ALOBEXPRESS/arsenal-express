@@ -6,6 +6,7 @@ import { gsap } from 'gsap'
 import * as ToolIcons from './toolIcons'
 import { buildScenePropertyEdits, mergeScenePropertyEdits, type ScenePropertyEdit } from '@/lib/editor/sceneEdits'
 
+import { OrganizeScenesButton } from '@/components/editor/OrganizeScenesButton'
 import { CaptionButton } from '@/components/editor/CaptionButton'
 import { NarrationButton } from '@/components/editor/NarrationButton'
 import { ContextMenu } from 'radix-ui'
@@ -2046,6 +2047,7 @@ export function Timeline({
           <Button size="sm" variant={allScenes ? "secondary" : "ghost"} onClick={() => { if (timeline.length) selectAllScenes(timeline[0].scene.id) }} disabled={!timeline.length} title="Selecionar todas as cenas (Ctrl+A)">Selecionar todas</Button>
           {selection?.kind === 'scene' && <Button size="sm" variant="ghost" onClick={() => { const scene = scenes.find(s => s.id === selection.id); if (scene) onEditScene?.(scene) }} aria-label="Editar cena selecionada" title="Editar cena selecionada"><Pencil /> Editar cena</Button>}
           <CaptionButton key={`${projectId}:${subId}`} tracks={tracks} timeline={timeline} />
+          <OrganizeScenesButton key={`organize:${projectId}:${subId}`} tracks={tracks} timeline={timeline} disabled={busy || reorderScenes.isPending} onReorder={next => reorderScenes.mutateAsync({ projectId, scenes: next })} />
           <NarrationButton onGenerated={revealGeneratedClip} key={`voice:${projectId}:${subId}`} projectId={projectId} sequenceId={subId} tracks={tracks} timeline={timeline} sequenceDuration={total} />
           <Button size="sm" onClick={onOpenAssembly} disabled={busy}>
             <Wand2 /> Juntar
