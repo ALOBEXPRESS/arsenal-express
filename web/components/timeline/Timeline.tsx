@@ -9,6 +9,7 @@ import { buildScenePropertyEdits, mergeScenePropertyEdits, type ScenePropertyEdi
 import { OrganizeScenesButton } from '@/components/editor/OrganizeScenesButton'
 import { CaptionButton } from '@/components/editor/CaptionButton'
 import { NarrationButton } from '@/components/editor/NarrationButton'
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { ContextMenu } from 'radix-ui'
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -192,6 +193,7 @@ interface ClipBlockProps {
   onSelect: (clientX?: number) => void
   onEdit: () => void
   onDelete: () => void
+  onReplaceImage: () => void
   onFreeze: (time: number) => void
   onExportAudio: () => void
   exportingAudio: boolean
@@ -200,7 +202,7 @@ interface ClipBlockProps {
   onTrim: (newDuration: number, newTrim: number, edge: 'start' | 'end') => void
 }
 
-function ClipBlock({ loadingMedia, item, snapTo = [], pps, active, selected, dragging, onSelect, onEdit, onDelete, onFreeze, onExportAudio, exportingAudio, onDragStart, onDragEnd, onTrim }: ClipBlockProps) {
+function ClipBlock({ loadingMedia, item, snapTo = [], pps, active, selected, dragging, onSelect, onEdit, onDelete, onReplaceImage, onFreeze, onExportAudio, exportingAudio, onDragStart, onDragEnd, onTrim }: ClipBlockProps) {
   const media: Asset | undefined = item.videoAsset || item.imageAsset
   const thumb = (media?.metadata?.thumbnail as string | undefined) || (item.imageAsset ? item.imageAsset.url : undefined)
   
@@ -461,6 +463,7 @@ function ClipBlock({ loadingMedia, item, snapTo = [], pps, active, selected, dra
       </span>
     </div></ContextMenu.Trigger><ContextMenu.Portal>
       <ContextMenu.Content className="z-50 min-w-48 rounded-lg border border-border bg-surface-1 p-1 shadow-xl">
+        <ContextMenu.Item className="cursor-pointer rounded px-3 py-2 text-sm focus:bg-surface-3" onSelect={onReplaceImage}>Trocar por Imagem</ContextMenu.Item>
         {item.videoAsset && <ContextMenu.Item
           className="flex cursor-pointer items-center gap-2 rounded px-3 py-2 text-sm outline-none focus:bg-surface-3"
           onSelect={() => onFreeze(menuTime.current)}>
@@ -739,6 +742,11 @@ export function Timeline({
   const insertScene = useInsertScene()
   const splitScene = useSplitScene()
   const undoSplit = useUndoSplitScene()
+  const [replaceId, setReplaceId] = useState('')
+  const [photoId, setPhotoId] = useState('')
+  const [movement, setMovement] = useState('zoom_suave')
+  const [savingPhoto, setSavingPhoto] = useState(false)
+  const projectPhotos = assets.filter(a => a.type === 'image')
   const patchScene = usePatchScene(projectId)
   const uploadAsset = useUploadAsset()
   const audioExportJob = useRef<AbortController | null>(null)
@@ -1940,8 +1948,42 @@ export function Timeline({
     return () => window.removeEventListener('editor:edit', edit)
   }, [busy, handleUndo, handleRedo, handleSplitAtPlayhead, selection, scenes, projectId, copyAudio, pasteAudio, pasteScene, timeline, selectAllScenes, removeSelected])
 
+  const replaceItem = timeline.find(t => t.scene.id === replaceId)
   return (
     <div className="flex h-full flex-col bg-surface-1">
+      <Dialog open={!!replaceItem} onOpenChange={open => { if (!open && !savingPhoto) setReplaceId('') }}>
+        <DialogContent className="max-w-2xl" onKeyDown={e => e.stopPropagation()}>
+          <DialogTitle>Trocar por Imagem</DialogTitle>
+          <DialogDescription>Cena {(replaceItem?.index ?? 0) + 1} · {replaceItem?.duration.toFixed(2)} s</DialogDescription>
+          <div className="grid max-h-[48vh] grid-cols-3 gap-2 overflow-y-auto">
+            {projectPhotos.map(a => <button type="button" key={a.id} aria-pressed={photoId === a.id} onClick={() => setPhotoId(a.id)}
+              className="min-w-0 rounded border p-1 text-left aria-pressed:border-primary">
+              <img className="h-24 w-full object-contain" loading="lazy" src={a.metadata?.thumbnail || a.url} alt=""/>
+              <span className="block truncate text-xs" title={a.filename}>{a.filename}</span>
+            </button>)}
+          </div>
+          {!projectPhotos.length && <p>Importe uma imagem na biblioteca deste projeto.</p>}
+          <label>Movimento <select className="rounded bg-background p-2" value={movement} onChange={e => setMovement(e.target.value)}>
+            <option value="zoom_suave">Zoom suave</option><option value="zoom_out">Afastamento</option>
+            <option value="pan">Panorâmica</option><option value="none">Sem movimento</option>
+          </select></label>
+          <Button disabled={savingPhoto || !photoId} onClick={async () => {
+            const photo = projectPhotos.find(a => a.id === photoId)
+            if (!photo || !replaceItem) return
+            setSavingPhoto(true)
+            try {
+              const metadata = { ...replaceItem.scene.metadata }
+              for (const key of ['trim','trim_end','freeze_frame','speed','playback_rate','clip_duration','anim','in_point']) delete metadata[key]
+              patchScene(replaceId, { metadata: { ...metadata, video_filename: photo.filename }, media_type: 'still_image',
+                image_asset_id: photo.id, video_asset_id: null, audio_duration: replaceItem.duration, animation_type: movement })
+              await patchScene.flush(true)
+              setReplaceId('')
+              toast.success('Imagem aplicada à cena')
+            } catch { /* The save hook reports the error and retains the pending edit. */ }
+            finally { setSavingPhoto(false) }
+          }}>{savingPhoto ? 'Aplicando…' : 'Aplicar imagem'}</Button>
+        </DialogContent>
+      </Dialog>
       {/* Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
         <div className="flex min-w-0 items-center gap-3">
@@ -2471,6 +2513,7 @@ export function Timeline({
                       onEdit={() => onEditScene?.(item.scene)}
                       onDelete={() => void removeScene(item.scene, item.index)}
                       exportingAudio={exportingAudio}
+                      onReplaceImage={() => { setPhotoId(item.scene.image_asset_id || ''); setMovement('zoom_suave'); setReplaceId(item.scene.id) }}
                       onFreeze={time => void freezeScene(item, time)}
                       onExportAudio={() => void exportSceneAudio(item)}
                       onDragStart={(e) => {
