@@ -46,3 +46,21 @@ export async function deleteR2Object(key: string, id: string | null = null) {
   const { s3, bucket } = client(await resolveDestination(id))
   await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }))
 }
+
+export async function signR2Batch(rows: { asset_id: string; object_key: string; destination_id: string | null }[]) {
+  const groups = new Map<string | null, typeof rows>()
+  for (const row of rows) {
+    if (!groups.has(row.destination_id)) groups.set(row.destination_id, [])
+    groups.get(row.destination_id)!.push(row)
+  }
+  const urls: Record<string, string> = {}
+  await Promise.all([...groups].map(async ([id, entries]) => {
+    const { s3, bucket } = client(await resolveDestination(id))
+    try {
+      await Promise.all(entries.map(async row => {
+        urls[row.asset_id] = await getSignedUrl(s3, new GetObjectCommand({ Bucket: bucket, Key: row.object_key }), { expiresIn: 3600 })
+      }))
+    } finally { s3.destroy() }
+  }))
+  return urls
+}

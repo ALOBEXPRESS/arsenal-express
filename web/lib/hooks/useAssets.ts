@@ -3,7 +3,8 @@ import { markArrival } from '@/lib/editor/arrivalMotion'
 import { markThumbnailReady } from '@/lib/editor/recoveredThumbnail'
 import { isNarrationFilename } from '@/lib/narrationFilename'
 import { generateVideoThumbnail } from '@/lib/media/videoThumbnail'
-import { mediaUrl, downloadMedia, deleteMedia } from '@/lib/storage/media'
+import { loadR2Urls } from '@/lib/storage/loadR2Urls'
+import { downloadMedia, deleteMedia } from '@/lib/storage/media'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { createClient } from '@/lib/supabase/client'
 import type { Asset, Scene, UploadAssetInput } from '@/types/project'
@@ -16,7 +17,7 @@ const supabase = createClient()
 export function useAssets(projectId: string) {
   return useQuery({
     queryKey: ['assets', projectId],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const [{ data, error }, project, scenes] = await Promise.all([supabase
         .from('assets')
         .select('*')
@@ -55,10 +56,8 @@ export function useAssets(projectId: string) {
         })
       }
 
-      await Promise.allSettled(rows.filter(asset => asset.metadata?.storage_provider === 'r2').map(async asset => {
-        const url = await mediaUrl(asset, AbortSignal.timeout(15000))
-        urlByPath.set(asset.storage_path, url)
-      }))
+      const r2 = rows.filter(asset => asset.metadata?.storage_provider === 'r2')
+      const signed = await loadR2Urls(r2.map(asset => asset.id), signal)
 
       // Map DB columns to frontend fields ('kind' -> 'type', 'duration_seconds' -> 'duration')
       // Restore original_type from metadata if it was 'asset'
@@ -67,7 +66,7 @@ export function useAssets(projectId: string) {
         type: asset.kind === 'image' && asset.metadata?.shared_image === true ? 'image' : asset.kind === 'audio' && asset.metadata?.shared_audio === true ? 'audio' : (asset.metadata as any)?.original_type || asset.kind,
         duration: asset.duration_seconds,
         is_narration: (asset.metadata?.is_narration ?? asset.is_narration) === true,
-        url: urlByPath.get(asset.storage_path) || '',
+        url: (asset.metadata?.storage_provider === 'r2' ? signed.get(asset.id) : urlByPath.get(asset.storage_path)) || '',
       })) as Asset[]
       
       // Debug: log favorited assets
@@ -86,7 +85,7 @@ export function useAssets(projectId: string) {
     enabled: !!projectId,
     // Refresh before signed URLs expire
     staleTime: (SIGNED_URL_TTL - 300) * 1000,
-    refetchInterval: (SIGNED_URL_TTL - 300) * 1000,
+    refetchInterval: query => query.state.data?.some(asset => !asset.url) ? 60000 : (SIGNED_URL_TTL - 300) * 1000,
   })
 }
 
