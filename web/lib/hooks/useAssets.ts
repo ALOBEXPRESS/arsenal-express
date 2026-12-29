@@ -18,23 +18,33 @@ export function useAssets(projectId: string) {
   return useQuery({
     queryKey: ['assets', projectId],
     queryFn: async ({ signal }) => {
-      const [{ data, error }, project, scenes] = await Promise.all([supabase
-        .from('assets')
+      // Keep thumbnails and cached transcripts below the database response timeout.
+      const pageSize = 100
+      const page = (offset: number) => supabase.from('assets')
         .select('*')
         .or(`project_id.eq.${projectId},library_user_id.not.is.null`)
-        .order('created_at', { ascending: false }),
+        .order('created_at', { ascending: false }).order('id')
+        .range(offset, offset + pageSize - 1).abortSignal(signal)
+      const [first, project, scenes] = await Promise.all([page(0),
         supabase.from('projects').select('config').eq('id', projectId).single(),
         supabase.from('scenes').select('video_asset_id,image_asset_id,audio_asset_id').eq('project_id', projectId),
       ])
 
-      if (error) throw error
+      if (first.error) throw first.error
       if (project.error) throw project.error
       if (scenes.error) throw scenes.error
+      const data = [...first.data]
+      while (data.length && data.length % pageSize === 0) {
+        const next = await page(data.length)
+        if (next.error) throw next.error
+        if (!next.data.length) break
+        data.push(...next.data)
+      }
       const referenced = new Set<string>()
       for (const sub of getSubprojects(project.data?.config)) {
         for (const id of sequenceAssetIds(sub, scenes.data || [])) referenced.add(id)
       }
-      const rows = (data || []).filter(asset => assetInProject(asset, projectId, referenced))
+      const rows = [...new Map(data.map(asset => [asset.id, asset])).values()].filter(asset => assetInProject(asset, projectId, referenced))
       
       console.log('[useAssets] Raw rows from DB:', rows.length, 'assets')
       console.log('[useAssets] First 3 rows:', rows.slice(0, 3).map(r => ({
