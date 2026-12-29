@@ -140,6 +140,18 @@ export function OrganizeScenesButton({ timeline, tracks, disabled, onReorder }: 
     }
   }
 
+  function move(index: number, delta: number) {
+    setPreview(previous => {
+      if (!previous) return previous
+      const order = [...previous.plan.order]
+      const target = index + delta
+      if (target < 0 || target >= order.length) return previous
+      const [id] = order.splice(index, 1)
+      order.splice(target, 0, id)
+      return { ...previous, plan: { ...previous.plan, order } }
+    })
+  }
+
   async function apply(next: string[], restoring = false) {
     if (running.current || disabled || saving) return
     running.current = true
@@ -175,18 +187,22 @@ export function OrganizeScenesButton({ timeline, tracks, disabled, onReorder }: 
         {progress && <p role="status">{progress}</p>}
         {error && <p role="alert" className="text-destructive">{error}</p>}
         {preview && <>
-          <p>{preview.plan.summary}</p>
+          <p className="text-sm">Justificativa da IA · {preview.plan.summary}</p>
           {preview.failed > 0 && <p className="text-muted-foreground">Houve {preview.failed} trechos sem transcrição disponível. Confira os encaixes pela imagem.</p>}
           {stale && <p role="alert">A sequência mudou. Gere outra proposta antes de aplicar.</p>}
           <ol className="max-h-[45vh] space-y-2 overflow-y-auto">
             {resolveSceneOrder(preview.evidence, preview.plan.order).map((item, index) => (
               <li key={item.id} className="flex items-center gap-3 rounded border border-border p-2">
                 {item.frame && <img src={item.frame} alt="" className="h-12 w-16 shrink-0 rounded object-cover" />}
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <p className="break-all text-sm">{index + 1}. {item.name}</p>
                   <p className="text-xs text-muted-foreground">Cena original {preview.evidence.indexOf(item) + 1}
                     {preview.plan.uncertain.includes(item.id) && ' · Posição incerta'}</p>
                   {item.speech && <p className="line-clamp-2 text-xs">{item.speech}</p>}
+                </div>
+                <div className="flex shrink-0 gap-1">
+                  <Button variant="outline" size="sm" aria-label={'Subir cena ' + (index + 1)} disabled={saving || stale || index === 0} onClick={() => move(index, -1)}>↑</Button>
+                  <Button variant="outline" size="sm" aria-label={'Descer cena ' + (index + 1)} disabled={saving || stale || index === order.length - 1} onClick={() => move(index, 1)}>↓</Button>
                 </div>
               </li>
             ))}
