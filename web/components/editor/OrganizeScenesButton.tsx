@@ -9,14 +9,15 @@ import type { Tracks } from '@/lib/hooks/useTracks'
 import type { Scene } from '@/types/project'
 import { readApiJson } from '@/lib/readApiJson'
 import { resolveSceneOrder, speechInCut } from '@/lib/sceneOrder'
+import { loadR2Urls } from '@/lib/storage/loadR2Urls'
 import { transcribeAsset } from '@/lib/transcription'
 
 type Proposal = { order: string[]; summary: string; uncertain: string[] }
 type Evidence = { id: string; name: string; speech: string; frame?: string }
 const sameOrder = (a: string[], b: string[]) => a.length === b.length && a.every((id, index) => id === b[index])
 
-async function frameInCut(item: TimedScene): Promise<string | undefined> {
-  if (!item.videoAsset?.url) return undefined
+async function frameInCut(item: TimedScene, source?: string): Promise<string | undefined> {
+  if (!source && !item.videoAsset?.url) return undefined
   const video = document.createElement('video')
   video.crossOrigin = 'anonymous'
   video.muted = true
@@ -43,7 +44,7 @@ async function frameInCut(item: TimedScene): Promise<string | undefined> {
         finish(frame.startsWith('data:image/jpeg;base64,') && frame.length <= 48000 ? frame : undefined)
       } catch { finish() }
     }
-    const timer = setTimeout(() => finish(), 4500)
+    const timer = setTimeout(() => finish(), 12000)
     video.onerror = () => finish()
     video.onseeked = capture
     video.onloadeddata = () => {
@@ -51,7 +52,7 @@ async function frameInCut(item: TimedScene): Promise<string | undefined> {
       if (Math.abs(at - video.currentTime) < 0.05) capture()
       else video.currentTime = at
     }
-    video.src = item.videoAsset!.url
+    video.src = source || item.videoAsset!.url
   })
 }
 
@@ -95,6 +96,8 @@ export function OrganizeScenesButton({ timeline, tracks, disabled, onReorder }: 
       }
     }
     try {
+      // Avoid reusing video responses cached without a CORS Origin by the timeline.
+      const fresh = await loadR2Urls(timeline.flatMap(t => t.videoAsset?.metadata?.storage_provider === 'r2' ? [t.videoAsset.id] : []))
       const evidence: Evidence[] = []
       for (let index = 0; index < timeline.length; index++) {
         if (!live.current || current.current !== signature) throw new Error('A sequência mudou. Gere outra proposta.')
@@ -102,7 +105,7 @@ export function OrganizeScenesButton({ timeline, tracks, disabled, onReorder }: 
         setProgress(`Analisando cena ${index + 1}/${timeline.length}…`)
         const [spoken, frame] = await Promise.all([
           item.videoAsset ? speech(item.videoAsset.id, item.trim, item.duration, item.rate) : '',
-          frameInCut(item),
+          frameInCut(item, fresh.get(item.videoAsset?.id || '')),
         ])
         evidence.push({
           id: item.scene.id,
