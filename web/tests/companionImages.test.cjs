@@ -41,3 +41,17 @@ test('image mode reads nested JPEG files without importing video or creating a v
   assert.ok(images.every(f => f.type === 'image/jpeg'))
   assert.equal((await extractMediaArchive(file)).length, 26)
 })
+
+test('keeps each photo linked to its own description when responses arrive out of order', async () => {
+  const { mapPhotos } = require('../lib/companionImages.ts')
+  const photos = Array.from({length: 25}, (_,i) => i + 1)
+  let running = 0
+  const descriptions = await mapPhotos(photos, async (photo, index) => {
+    assert.ok(++running <= 3)
+    await new Promise(resolve => setTimeout(resolve, index === 0 ? 35 : 1))
+    running--
+    return 'photo ' + photo
+  })
+  assert.deepEqual(descriptions, photos.map(id => 'photo ' + id))
+  assert.deepEqual(await mapPhotos([], () => assert.fail()), [])
+})
