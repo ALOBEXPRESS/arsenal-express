@@ -28,23 +28,22 @@ async function photo(asset: Asset, url?: string): Promise<string> {
   return canvas.toDataURL('image/jpeg', 0.65)
 }
 
-type Pair = Match & { asset: Asset; frame: string; chosen: boolean }
+type Pair = Match & { asset: Asset; frame: string; motion: string; chosen: boolean }
 
-export function CompanionImages({ projectId, subId, timeline, narration, assets, busy }: {
-  projectId: string; subId: string; timeline: TimedScene[]; narration: NarrationSegment[]; assets: Asset[]; busy: boolean
+export function CompanionImages({ projectId, subId, timeline, narration, assets, busy, onApplied }: {
+  projectId: string; subId: string; timeline: TimedScene[]; narration: NarrationSegment[]; assets: Asset[]; busy: boolean; onApplied: () => void
 }) {
   const cache = useQueryClient()
   const [progress, setProgress] = useState('')
-  const [motion, setMotion] = useState('zoom_suave')
-  const [count, setCount] = useState(5)
   const [excluded, setExcluded] = useState<string[]>([])
   const [plan, setPlan] = useState<{ signature: string; pairs: Pair[] }>()
   const voice = fullNarration(narration, assets, totalDuration(timeline))
   const photos = assets.filter(a => a.project_id === projectId && a.type === 'image' && assetInSequence(a, subId)).sort((a,b) => compareMediaNames(a.filename,b.filename))
-  const selected = photos.filter(a => !excluded.includes(a.id))
+  const usedImages = new Set(timeline.map(item => item.scene.image_asset_id))
+  const selected = photos.filter(a => !excluded.includes(a.id) && !usedImages.has(a.id))
   const videos = timeline.filter(t => t.videoAsset)
   const max = Math.max(0, Math.min(30, videos.length - 1, selected.length))
-  const limit = Math.min(max, count)
+  const limit = Math.max(0, Math.min(max, Math.round(timeline.length * 4 / 7) - timeline.filter(t => t.scene.media_type === "still_image").length))
   const snapshot = timeline.map(t => [t.scene.id, t.scene.updated_at, t.scene.video_asset_id])
   const signature = JSON.stringify([snapshot, narration, selected.map(a => a.id), limit])
   const pairs = plan?.signature === signature ? plan.pairs : []
@@ -88,7 +87,7 @@ export function CompanionImages({ projectId, subId, timeline, narration, assets,
           const sceneId = timeline[m.scene - 1].scene.id
           const frame = frames.find(f => f.id === sceneId)!.frame
           const review = await request({ stage: 'verify', sceneId, frame, photo: images[m.image - 1] })
-          return { ...m, chosen: review.approved, reason: review.reason, asset: selected[m.image - 1], frame }
+          return { ...m, motion: review.motion, chosen: review.approved, reason: review.reason, asset: selected[m.image - 1], frame }
         })
         const pairs = checked.filter(p => p.chosen).sort((a,b) => a.scene - b.scene)
         setPlan({ signature, pairs })
@@ -100,18 +99,19 @@ export function CompanionImages({ projectId, subId, timeline, narration, assets,
   }
 
   async function apply() {
-    if (!voice || !chosen.length) return
+    if (!voice || !chosen.length || progress) return
     setProgress('Aplicando imagens…')
     try {
       const { error } = await createClient().rpc('apply_companion_images', {
-        p_project: projectId, p_sub: subId, p_track: narration, p_snapshot: snapshot, p_motion: motion,
+        p_project: projectId, p_sub: subId, p_track: narration, p_snapshot: snapshot, p_motion: 'zoom_suave',
         p_changes: chosen.map(p => ({
-          scene_id: timeline[p.scene - 1].scene.id, image_id: p.asset.id, duration: timeline[p.scene - 1].duration,
+          scene_id: timeline[p.scene - 1].scene.id, image_id: p.asset.id, motion: p.motion, duration: timeline[p.scene - 1].duration,
         })),
       })
       if (error) throw Error(error.message)
       setPlan(undefined)
       await cache.invalidateQueries({ queryKey: ['scenes', projectId] })
+      onApplied()
       toast.success('Imagens aplicadas na faixa Mídia. Os vídeos continuam na biblioteca.')
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Falha ao aplicar imagens.')
@@ -135,35 +135,23 @@ export function CompanionImages({ projectId, subId, timeline, narration, assets,
           {photos.map((a,i) => <label key={a.id} className="relative cursor-pointer" title={a.filename}>
             <img loading="lazy" className="h-20 w-full rounded object-cover" src={a.metadata?.thumbnail || a.url} alt={a.filename}/>
             <span className="absolute bottom-1 right-1 rounded bg-black/80 px-1 text-xs text-white">{i+1}</span>
-            <input className="absolute left-1 top-1" type="checkbox" aria-label={a.filename} checked={!excluded.includes(a.id)}
+            <input className="absolute left-1 top-1" type="checkbox" aria-label={a.filename} disabled={usedImages.has(a.id)} checked={!usedImages.has(a.id) && !excluded.includes(a.id)}
               onChange={e => setExcluded(e.target.checked ? excluded.filter(id => id !== a.id) : [...excluded, a.id])}/>
           </label>)}
         </div>
       </details>}
-      {max > 0 && <div className="grid grid-cols-2 gap-3">
-        <label>Máximo de trocas
-          <select className="mt-1 block w-full rounded border bg-background p-2" value={limit} onChange={e => setCount(Number(e.target.value))}>
-            {Array.from({ length: max }, (_,i) => <option key={i}>{i+1}</option>)}
-          </select>
-        </label>
-        <label>Movimento
-          <select className="mt-1 block w-full rounded border bg-background p-2" value={motion} onChange={e => setMotion(e.target.value)}>
-            <option value="zoom_suave">Zoom suave</option><option value="zoom_out">Afastamento</option>
-            <option value="pan">Panorâmica</option><option value="none">Sem movimento</option>
-          </select>
-        </label>
-      </div>}
       {max > 0 && (selected.length > 60 || videos.length > 60 ? <p>Use até 60 fotos e 60 vídeos por análise.</p> :
         <Button type="button" variant="outline" disabled={!limit} onClick={analyze}>{progress || 'Sugerir trocas com IA'}</Button>)}
+      {voice && !limit && max > 0 && <p>A proporção de imagens da sequência já foi atingida.</p>}
       {!!pairs.length && <>
         <p>Prévia · Cada foto ocupa o tempo exato do vídeo na faixa Mídia.</p>
         {pairs.map(p => <label key={p.scene} className="flex items-center gap-2 border-t pt-2">
           <input type="checkbox" checked={p.chosen} onChange={() => setPlan({ signature, pairs: pairs.map(q => q === p ? {...q, chosen: !q.chosen} : q) })}/>
           <img className="h-16 w-12 object-contain" src={p.frame} alt="Vídeo"/>→
           <img className="h-16 w-12 object-contain" src={p.asset.metadata?.thumbnail || p.asset.url} alt={p.asset.filename}/>
-          <span className="text-xs"><strong>Cena {p.scene} · Foto {photos.findIndex(a => a.id === p.asset.id) + 1} · {timeline[p.scene-1].duration.toFixed(2)} s</strong><br/>{p.reason}</span>
+          <span className="text-xs"><strong>Cena {p.scene} · Foto {photos.findIndex(a => a.id === p.asset.id) + 1} · {timeline[p.scene-1].duration.toFixed(2)} s</strong><br/>{p.reason} · {({zoom_suave:'Zoom suave',zoom_out:'Afastamento',pan:'Panorâmica',none:'Sem movimento'} as Record<string,string>)[p.motion]}</span>
         </label>)}
-        <Button type="button" disabled={!chosen.length} onClick={apply}>Aplicar selecionadas ({chosen.length})</Button>
+        <Button data-companion-apply type="button" disabled={!chosen.length} onClick={apply}>Aplicar selecionadas ({chosen.length})</Button>
       </>}
     </fieldset>
   </section>

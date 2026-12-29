@@ -167,7 +167,7 @@ export function AssetLibrary({ onPreviewMedia, dynamicImport, showUpload, setSho
           animation_type: 'none',
           transition_in: 'cut',
           generated_in_flow: false,
-          metadata: { sub: sequenceId, video_filename: asset.filename, clip_duration: asset.duration },
+          metadata: { sub: sequenceId, video_filename: asset.filename, clip_duration: asset.duration, volume: 0 },
         },
       })
       onPreviewMedia?.(null)

@@ -91,9 +91,9 @@ export async function POST(request: Request) {
       const cut = narrated.find(n => n.id === args.sceneId)
       if (!cut) return fail('A cena mudou ou não tem narração.', 409)
       const answer = await ask(
-        'Revise uma substituição. A primeira imagem é o quadro original. A segunda é a foto proposta. Confira se a FOTO ilustra a narração no instante certo e mantém continuidade de personagens e cenário. Rejeite ação contraditória, objetos essenciais ausentes, antecipação da trama, texto sobreposto ou perda de diálogo ou movimento indispensável. Pequenas diferenças de pose são aceitáveis. Não atribua à foto detalhes vistos apenas no vídeo. Formato {"approved":true,"reason":"uma frase curta sobre o que se vê na foto e como se relaciona à narração"}.',
+        'Revise uma substituição. A primeira imagem é o quadro original. A segunda é a foto proposta. Confira se a FOTO ilustra a narração no instante certo e mantém continuidade de personagens e cenário. Rejeite ação contraditória, objetos essenciais ausentes, antecipação da trama, texto sobreposto ou perda de diálogo ou movimento indispensável. Pequenas diferenças de pose são aceitáveis. Não atribua à foto detalhes vistos apenas no vídeo. Escolha o movimento adequado à emoção ou composição: zoom_suave, zoom_out, pan ou none. Formato {"motion":"zoom_suave","approved":true,"reason":"uma frase curta sobre o que se vê na foto e como se relaciona à narração"}.',
         [text('Narração: ' + cut.speech), text('Vídeo'), picture(args.frame), text('Foto'), picture(args.photo)])
-      return Response.json(z.object({ approved: z.boolean(), reason: z.string().min(1).max(300) }).parse(answer))
+      return Response.json(z.object({ approved: z.boolean(), motion: z.enum(["zoom_suave","zoom_out","pan","none"]), reason: z.string().min(1).max(300) }).parse(answer))
     }
 
     const { frames, descriptions, limit } = args
@@ -103,9 +103,9 @@ export async function POST(request: Request) {
       return frame ? [{ ...cut, frame }] : []
     })
     const proposal = result.parse(await ask(
-      'Monte uma novela. Para cada cena considere a narração sincronizada e o quadro. Escolha as fotos pelas descrições numeradas. Priorize momentos narrativos e mantenha diálogos, ações essenciais e confrontos em vídeo. Prefira distribuir as fotos. Não antecipe eventos. Use somente correspondências fortes e únicas. Formato {"matches":[{"scene":1,"image":2,"reason":"motivo curto"}]}. Pode retornar menos que o máximo ou nenhuma.',
+      'Monte uma novela. Para cada cena considere a narração sincronizada e o quadro. Escolha as fotos pelas descrições numeradas. Priorize momentos narrativos e mantenha diálogos, ações essenciais e confrontos em vídeo. Procure atingir a quantidade solicitada distribuindo as fotos no início, meio e fim. Considere as posições já ocupadas por imagens. Reserve vídeo para viradas, gestos decisivos e diálogos importantes. Não antecipe eventos. Use somente correspondências fortes e únicas. Formato {"matches":[{"scene":1,"image":2,"reason":"motivo curto"}]}. Pode retornar menos que o máximo ou nenhuma.',
       [...candidates.flatMap(c => [text(JSON.stringify({ scene: c.scene, speech: c.speech })), picture(c.frame)]),
-       text(JSON.stringify({ limit, fotos: descriptions.map((description,i) => ({ image: i+1, description })) }))], 2400))
+       text(JSON.stringify({ limit, total: timeline.length, cenasComFoto: timeline.flatMap((t,i) => t.scene.media_type === 'still_image' ? [i+1] : []), fotos: descriptions.map((description,i) => ({ image: i+1, description })) }))], 2400))
     if (!validMatches(proposal.matches, candidates.map(c => c.scene), descriptions.length, limit))
       return fail('A proposta contém combinações inválidas. Tente novamente.', 502)
     return Response.json(proposal)

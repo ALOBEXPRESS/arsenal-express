@@ -718,7 +718,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
       />
 
       <AssemblySheet
-        companion={<CompanionImages key={subId} projectId={id} subId={subId} timeline={timeline} narration={narrationTrack} assets={assets || []} busy={busy} />}
+        companion={<CompanionImages onApplied={() => setShowAssembly(false)} key={subId} projectId={id} subId={subId} timeline={timeline} narration={narrationTrack} assets={assets || []} busy={busy} />}
         userId={project.user_id}
         open={showAssembly}
         onOpenChange={setShowAssembly}

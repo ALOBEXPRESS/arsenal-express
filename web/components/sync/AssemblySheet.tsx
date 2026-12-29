@@ -658,7 +658,9 @@ export function AssemblySheet({
             </p>
           )}
           <div className="grid grid-cols-2 gap-2">
-            <Button className="h-11" disabled={busy || invalid || (!hasScenes && assemblyAction(s) === 'effects')} onClick={() => {
+            <Button className="h-11" disabled={busy || invalid || (!hasScenes && assemblyAction(s) === 'effects')} onClick={event => {
+              const selected = event.currentTarget.closest('[role=dialog]')?.querySelector<HTMLButtonElement>('[data-companion-apply]')
+              if (selected) { selected.click(); return }
               const action = assemblyAction(s)
               if (action === 'scenes_with_audio') return onAssemble(s)
               if (action === 'scenes') return onAssembleScenes ? onAssembleScenes(s) : onAssemble(s)

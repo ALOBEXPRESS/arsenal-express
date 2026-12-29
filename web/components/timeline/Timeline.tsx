@@ -1315,7 +1315,7 @@ export function Timeline({
           animation_type: 'none',
           transition_in: 'cut',
           generated_in_flow: false,
-          metadata: { sub: subId, video_filename: asset.filename, clip_duration: asset.duration },
+          metadata: { sub: subId, video_filename: asset.filename, clip_duration: asset.duration, volume: 0 },
         },
       },
       {
