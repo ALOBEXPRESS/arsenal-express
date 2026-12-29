@@ -16,7 +16,7 @@ type Proposal = { order: string[]; summary: string; uncertain: string[] }
 type Evidence = { id: string; name: string; speech: string; frame?: string }
 const sameOrder = (a: string[], b: string[]) => a.length === b.length && a.every((id, index) => id === b[index])
 
-async function frameInCut(item: TimedScene, source?: string): Promise<string | undefined> {
+export async function frameInCut(item: TimedScene, source?: string): Promise<string | undefined> {
   if (!source && !item.videoAsset?.url) return undefined
   const video = document.createElement('video')
   video.crossOrigin = 'anonymous'

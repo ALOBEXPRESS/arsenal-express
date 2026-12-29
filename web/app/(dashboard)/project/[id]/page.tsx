@@ -35,6 +35,7 @@ import { Timeline } from '@/components/timeline/Timeline'
 import { SceneEditor } from '@/components/timeline/SceneEditor'
 import { VideoPreview } from '@/components/preview/VideoPreview'
 import { Inspector } from '@/components/editor/Inspector'
+import { CompanionImages } from '@/components/sync/CompanionImages'
 import { AssemblySheet } from '@/components/sync/AssemblySheet'
 import { ExportMenu } from '@/components/project/ExportMenu'
 import { LogoMark } from '@/components/brand/Logo'
@@ -717,6 +718,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
       />
 
       <AssemblySheet
+        companion={<CompanionImages key={subId} projectId={id} subId={subId} timeline={timeline} narration={narrationTrack} assets={assets || []} busy={busy} />}
         userId={project.user_id}
         open={showAssembly}
         onOpenChange={setShowAssembly}

@@ -29,6 +29,7 @@ const ORDER_HINT: Record<SceneOrderBy, string> = {
 }
 
 interface AssemblySheetProps {
+  companion?: React.ReactNode
   userId?: string
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -143,6 +144,7 @@ function FavoriteSFXSelector({ selected, onSelect }: { selected: string | null; 
 }
 
 export function AssemblySheet({
+  companion,
   userId,
   open,
   onOpenChange,
@@ -223,6 +225,7 @@ export function AssemblySheet({
         </div>
 
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-6 py-5">
+          {companion}
           <section className="rounded-xl border border-border bg-surface-2/60 p-4 space-y-3">
             <label className="flex items-center justify-between gap-3 text-[13px]"><span>Validar voz substituída</span><Switch checked={s.replace_voice} onCheckedChange={(replace_voice: boolean) => setS(p => ({ ...p, replace_voice }))} /></label>
             <p className="text-[12px] text-muted-foreground">Para voz alterada: confere duração e fala. Os clipes são silenciados; você pode reativar o áudio em cada cena. Confira a sincronização manualmente.</p>

@@ -9,8 +9,9 @@ const entryLimit = (name: string) => mime(name).startsWith('image/') ? MAX_MEDIA
 const filename = (name: string) => name.split(/[\\/]/).pop() || name
 
 /** Extract supported videos and images in memory, preserving archive modification timestamps. */
-export async function extractMediaArchive(archive: File): Promise<File[]> {
+export async function extractMediaArchive(archive: File, imagesOnly = false): Promise<File[]> {
   if (archive.size > MAX_TOTAL) throw new Error('Arquivo compactado acima de 500 MB.')
+  const supported = (name: string) => imagesOnly ? mime(name).startsWith('image/') : !!mime(name)
   const data = await archive.arrayBuffer()
   const result: File[] = []
   if (/\.rar$/i.test(archive.name)) {
@@ -19,7 +20,7 @@ export async function extractMediaArchive(archive: File): Promise<File[]> {
     if (!response.ok) throw new Error('Não foi possível carregar o leitor RAR.')
     const extractor = await createExtractorFromData({ data, wasmBinary: await response.arrayBuffer() })
     const headers = [...extractor.getFileList().fileHeaders]
-    const selected = headers.filter(h => !h.flags.directory && mime(h.name))
+    const selected = headers.filter(h => !h.flags.directory && supported(h.name))
     if (selected.some(h => h.flags.encrypted)) throw new Error('Arquivos protegidos por senha não são suportados.')
     if (selected.some(h => h.unpSize > entryLimit(h.name)) || selected.reduce((n, h) => n + h.unpSize, 0) > MAX_TOTAL) throw new Error('Conteúdo acima do limite de 250 MB por vídeo, 10 MB por imagem ou 500 MB no total.')
     if (selected.length) {
@@ -32,7 +33,7 @@ export async function extractMediaArchive(archive: File): Promise<File[]> {
     }
   } else {
     const zip = await JSZip.loadAsync(data)
-    const entries = Object.values(zip.files).filter(e => !e.dir && mime(e.name))
+    const entries = Object.values(zip.files).filter(e => !e.dir && supported(e.name))
     let total = 0
     for (const entry of entries) {
       const size = (entry as unknown as { _data?: { uncompressedSize?: number } })._data?.uncompressedSize
@@ -41,6 +42,6 @@ export async function extractMediaArchive(archive: File): Promise<File[]> {
       result.push(new File([bytes], filename(entry.name), { type: mime(entry.name), lastModified: entry.date?.getTime() || archive.lastModified }))
     }
   }
-  if (!result.length) throw new Error('Nenhum vídeo ou imagem compatível encontrado no arquivo.')
+  if (!result.length) throw new Error(imagesOnly ? 'Nenhuma imagem JPG, PNG ou WebP encontrada.' : 'Nenhum vídeo ou imagem compatível encontrado no arquivo.')
   return result.sort((a, b) => compareMediaNames(a.name, b.name))
 }

@@ -418,7 +418,7 @@ export function AssetLibrary({ onPreviewMedia, dynamicImport, showUpload, setSho
                 }}
                 onVideoSequence={onVideoSequence}
                 onUpload={async (file, mediaType, signal, archiveSequence, replaceNarration) => {
-                  const asset = await uploadAsset.mutateAsync({ project_id: projectId, type: mediaType, file, signal, narration: replaceNarration || undefined, deferRefresh: !!archiveSequence, sequenceId: archiveSequence || sequenceId })
+                  const asset = await uploadAsset.mutateAsync({ project_id: projectId, type: mediaType, file, signal, narration: replaceNarration || undefined, deferRefresh: !!archiveSequence || showUpload === 'image', sequenceId: archiveSequence || sequenceId })
                   if (archiveSequence && mediaType === 'video') {
                     const scenes = scenesOf(cache.getQueryData<Scene[]>(['scenes', projectId]) || [], archiveSequence)
                     await insertScene.mutateAsync({ projectId, scenes, index: scenes.length, input: {

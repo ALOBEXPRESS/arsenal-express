@@ -53,9 +53,13 @@ export function AssetUpload({ projectId, type, onUpload, onArchive, onVideoSeque
       }
       for (const file of ordered) {
         if (batch.signal.aborted) return
-        if (type === 'video' && /\.(zip|rar)$/i.test(file.name)) {
+        if ((type === 'video' || type === 'image') && /\.(zip|rar)$/i.test(file.name)) {
           try {
-            const media = await extractMediaArchive(file)
+            const media = await extractMediaArchive(file, type === 'image')
+            if (type === 'image') {
+              expanded.push(...media.map(file => ({ file, mediaType: type })))
+              continue
+            }
             const index = archives.push(file.name) - 1
             expanded.push(...media.map(file => ({ file, mediaType: file.type.startsWith('image/') ? 'image' as const : 'video' as const, archive: index })))
           }
@@ -100,7 +104,7 @@ export function AssetUpload({ projectId, type, onUpload, onArchive, onVideoSeque
             if (archive !== undefined && failedArchives.has(archive)) throw new Error('Não foi possível preparar a sequência deste arquivo.')
             if (batch.signal.aborted) return
             const target = archive === undefined && separateVideos && onVideoSequence ? await onVideoSequence(file.name) : archive === undefined ? undefined : targets.get(archive)
-            if (target) deferred = true
+            if (target || type === 'image') deferred = true
             await onUpload(file, mediaType, batch.signal, target, replaceNarration)
           } catch (error) {
             if (batch.signal.aborted) return
@@ -192,7 +196,7 @@ export function AssetUpload({ projectId, type, onUpload, onArchive, onVideoSeque
         type="file"
         id={`upload-${type}-${projectId}`}
         className="hidden"
-        accept={type === 'video' ? `${ACCEPT_TYPES[type]},.zip,.rar` : ACCEPT_TYPES[type]}
+        accept={type === 'image' || type === 'video' ? `${ACCEPT_TYPES[type]},.zip,.rar` : ACCEPT_TYPES[type]}
         onChange={handleChange}
         disabled={uploading}
         multiple={!replaceNarration}
@@ -228,7 +232,7 @@ export function AssetUpload({ projectId, type, onUpload, onArchive, onVideoSeque
               Arraste aqui ou clique pra escolher
             </p>
             <p className="text-xs text-muted-foreground">
-              {type === 'video' ? 'Vídeos ou arquivo ZIP/RAR · ' : replaceNarration ? 'Um arquivo · ' : 'Vários arquivos · '}até {MAX_SIZES[type] / MIB} MB por arquivo
+              {type === 'video' ? 'Vídeos ou arquivo ZIP/RAR · ' : type === 'image' ? 'Imagens ou ZIP/RAR (até 500 MB) · ' : replaceNarration ? 'Um arquivo · ' : 'Vários arquivos · '}até {MAX_SIZES[type] / MIB} MB por arquivo
             </p>
           </div>
         )}
