@@ -58,6 +58,34 @@ const ORDER_LABEL: Record<SyncSettings['order']['by'], string> = {
   name: 'pelo nome do arquivo',
 }
 
+function SequenceTitle({ name, onRename }: { name: string; onRename: (value: string) => void }) {
+  const [draft, setDraft] = useState<string | null>(null)
+  if (draft === null) return (
+    <button type="button" title="Renomear sequência" className="text-primary hover:underline focus-visible:underline"
+      onClick={() => setDraft(name)}>{name}</button>
+  )
+  return (
+    <input aria-label="Nome da sequência" autoFocus maxLength={100} value={draft}
+      className="max-w-full rounded border border-primary bg-background px-1 text-primary"
+      onFocus={event => event.currentTarget.select()}
+      onChange={event => setDraft(event.target.value)}
+      onBlur={event => {
+        const value = event.currentTarget.value.trim()
+        if (value && value !== name) onRename(value)
+        setDraft(null)
+      }}
+      onKeyDown={event => {
+        event.stopPropagation()
+        if (event.nativeEvent.isComposing) return
+        if (event.key === 'Enter') event.currentTarget.blur()
+        if (event.key === 'Escape') {
+          event.currentTarget.value = name
+          event.currentTarget.blur()
+        }
+      }}
+    />
+  )
+}
 export default function ProjectPage({ params }: ProjectPageProps) {
   const { id } = use(params)
   const router = useRouter()
@@ -566,7 +594,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
           <LogoMark className="h-7 w-7" />
           <div className="min-w-0">
             <p className="eyebrow !text-[9px]">SyncExpress</p>
-            <h1 className="truncate font-display text-[15px] font-bold leading-tight"><button type="button" disabled={savingNavigation} className="hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" onClick={() => void afterSave(() => router.push(`/project/${id}/sequences`))}>{project.title}</button><span className="mx-2 text-muted-foreground">/</span><span className="text-primary">{tracks.sub.name}</span></h1>
+            <h1 className="truncate font-display text-[15px] font-bold leading-tight"><button type="button" disabled={savingNavigation} className="hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" onClick={() => void afterSave(() => router.push(`/project/${id}/sequences`))}>{project.title}</button><span className="mx-2 text-muted-foreground">/</span><SequenceTitle key={tracks.sub.id} name={tracks.sub.name} onRename={name => tracks.renameSubproject(tracks.sub.id, name)} /></h1>
           </div>
         </div>
         <div className="flex items-center gap-2">
