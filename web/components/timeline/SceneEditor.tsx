@@ -1,5 +1,6 @@
 'use client'
 
+import { useSceneThumbnail } from '@/lib/media/useSceneThumbnail'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Ban, Scissors, Clapperboard, Image as ImageIcon, Mic, Loader2 } from 'lucide-react'
 import { useCreateScene, useUpdateScene } from '@/lib/hooks/useScenes'
@@ -118,7 +119,8 @@ export function SceneEditor({
   }, [open, mediaId])
 
   const selected = media.find((m) => m.id === mediaId)
-  const thumb = selected?.metadata?.thumbnail as string | undefined
+  const trim = scene?.video_asset_id === mediaId ? Number(scene?.metadata?.trim || 0) : 0
+  const thumb = useSceneThumbnail(selected, trim + Math.min(1, duration / 2), open)
   const originalHold = scene && scene.video_asset_id === mediaId ? frameHold(scene, scene.audio_duration ?? duration) : undefined
   const hold = originalHold && {
     start: originalHold.start * (Number(scene?.metadata?.speed) || 1) / (speed ?? 1),
@@ -272,7 +274,7 @@ export function SceneEditor({
             <h3 id="media-title" className="font-display text-[15px] font-bold">Mídia</h3>
             <div ref={stripRef} role="radiogroup" aria-labelledby="media-title" className="relative -mx-1 flex snap-x gap-2 overflow-x-auto px-1 pb-2">
               {media.map((m) => {
-                const t = m.metadata?.thumbnail as string | undefined
+                const t = m.id === mediaId ? thumb : m.metadata?.thumbnail || (m.type === 'image' ? m.url : undefined)
                 const active = m.id === mediaId
                 return (
                   <button
@@ -288,6 +290,7 @@ export function SceneEditor({
                     )}
                   >
                     <div className="relative aspect-video bg-surface-3">
+                      {!t && m.type === 'video' && m.url && <video src={m.url.split('#')[0] + '#t=1'} preload="metadata" muted playsInline className="absolute inset-0 h-full w-full object-cover" />}
                       {t && (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img src={t} alt="" className="absolute inset-0 h-full w-full object-cover" />

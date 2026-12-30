@@ -3,11 +3,12 @@ export async function generateVideoThumbnail(file: Blob): Promise<string | undef
   return await capture(file, false) || await capture(file, true)
 }
 
-function capture(file: Blob, firstFrame: boolean): Promise<string | undefined> {
+export function capture(file: Blob | string, firstFrame: boolean, time?: number): Promise<string | undefined> {
   return new Promise(resolve => {
     if (document.hidden) return resolve(undefined)
     const video = document.createElement('video')
-    const url = URL.createObjectURL(file)
+    const url = typeof file === 'string' ? file : URL.createObjectURL(file)
+    if (typeof file === 'string') video.crossOrigin = 'anonymous'
     video.preload = 'auto'
     video.muted = true
     video.playsInline = true
@@ -24,7 +25,7 @@ function capture(file: Blob, firstFrame: boolean): Promise<string | undefined> {
       video.pause()
       video.removeAttribute('src')
       video.load()
-      URL.revokeObjectURL(url)
+      if (typeof file !== 'string') URL.revokeObjectURL(url)
       resolve(thumbnail)
     }
     const onVisibility = () => { if (document.hidden) finish() }
@@ -43,7 +44,7 @@ function capture(file: Blob, firstFrame: boolean): Promise<string | undefined> {
       } catch { finish() }
     }
     video.onloadedmetadata = () => {
-      target = firstFrame || !Number.isFinite(video.duration) ? 0 : Math.min(1, video.duration * 0.1)
+      target = firstFrame || !Number.isFinite(video.duration) ? 0 : Math.min(time ?? 1, time == null ? video.duration * 0.1 : Math.max(0, video.duration - 0.05))
       positioned = true
       if (Math.abs(video.currentTime - target) > 0.001) video.currentTime = target
       else draw()

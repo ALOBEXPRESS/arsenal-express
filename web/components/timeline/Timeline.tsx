@@ -1,5 +1,6 @@
 'use client'
 
+import { useSceneThumbnail } from '@/lib/media/useSceneThumbnail'
 import { animateArrival } from '@/lib/editor/arrivalMotion'
 import { revealThumbnail } from '@/lib/editor/recoveredThumbnail'
 import { gsap } from 'gsap'
@@ -221,7 +222,7 @@ function ClipBlock({ loadingMedia, item, snapTo = [], pps, active, selected, dra
         x, 0, tileWidth, canvas.height)
     }
   }
-  const thumb = (media?.metadata?.thumbnail as string | undefined) || (item.imageAsset ? item.imageAsset.url : undefined)
+  const thumb = useSceneThumbnail(media, item.trim + Math.min(1, item.duration * item.rate / 2), item.trim > 0 || !media?.metadata?.thumbnail || (media.duration ?? 0) > item.duration + 1)
   
   const [loaded, setLoaded] = useState<{url:string; ok:boolean} | null>(null)
   useEffect(() => {
