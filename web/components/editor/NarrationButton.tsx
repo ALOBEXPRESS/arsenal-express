@@ -260,7 +260,7 @@ export function NarrationButton({ onGenerated, projectId, sequenceId, tracks, ti
         setProgress('Consultando música pendente…')
         response = await waitForMusicTask(pendingMusicTask, controller.signal)
       } else {
-        response = await fetch('/api/elevenlabs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'music',prompt:provider === 'daydream' ? fitDaydreamPrompt(prompt) : prompt,seconds,account:musicAccount}),signal:controller.signal})
+        response = await fetch('/api/elevenlabs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'music',prompt:provider === 'daydream' ? fitDaydreamPrompt(prompt) : prompt,seconds:Math.max(3,Math.min(60,Math.round(seconds)||60)),account:musicAccount}),signal:controller.signal})
         if (provider === 'musicapi' && response.status === 202) {
           const result = await response.json()
           if (result.error) throw Error(result.error)
@@ -341,10 +341,11 @@ export function NarrationButton({ onGenerated, projectId, sequenceId, tracks, ti
         {error && <p role="alert">{error}</p>}
         <div className="flex flex-wrap items-end justify-between gap-3 border-t border-border pt-4">
           <label className="text-sm">Duração em segundos
-            <input className={fieldStyle+' block max-w-24 font-mono'} type="number" min={3} max={60} value={seconds || ''} onChange={e=>setSeconds(Number(e.target.value))}/>
+            <input className={fieldStyle+' block max-w-24 font-mono'} type="number" min={3} max={60} value={seconds || ''} onChange={e=>setSeconds(Number(e.target.value))} onBlur={()=>setSeconds(Math.max(3,Math.min(60,Math.round(seconds)||60)))}/>
           </label>
           {provider === 'daydream' && <p className={musicTooLong ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}>{Array.from(prompt.trim()).length}/400 caracteres{musicTooLong ? ' · A descrição será encurtada automaticamente para o Daydream.' : ''}</p>}
-          <Button disabled={!!progress||(!pendingMusicTask && (!prompt.trim()||!Number.isInteger(seconds)||seconds<3||seconds>60))} onClick={generateMusic}>{progress || (pendingMusicTask ? 'Retomar música' : 'Gerar e adicionar música')}</Button>
+          <p className="text-xs text-muted-foreground">Gere de 3 a 60 segundos. Valores fora desse intervalo serão ajustados. A música será repetida até cobrir a sequência completa.</p>
+          <Button disabled={!!progress||(!pendingMusicTask && (!prompt.trim()))} onClick={generateMusic}>{progress || (pendingMusicTask ? 'Retomar música' : 'Gerar e adicionar música')}</Button>
         </div>
       </DialogContent>
     </Dialog>
