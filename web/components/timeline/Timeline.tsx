@@ -341,7 +341,7 @@ function ClipBlock({ loadingMedia, item, snapTo = [], pps, active, selected, dra
         <video
           key={item.videoAsset.url}
           src={item.videoAsset.url.split('#')[0] + '#t=' + Math.max(0.001, item.trim)}
-          className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+          className="pointer-events-none absolute inset-0 h-full w-full object-contain object-left"
           preload="metadata"
           muted
           playsInline
@@ -1332,7 +1332,7 @@ export function Timeline({
           animation_type: 'none',
           transition_in: 'cut',
           generated_in_flow: false,
-          metadata: { sub: subId, video_filename: asset.filename, clip_duration: asset.duration, volume: 0 },
+          metadata: { sub: subId, video_filename: asset.filename, clip_duration: asset.duration },
         },
       },
       {
@@ -1393,7 +1393,7 @@ export function Timeline({
       toast.info('Essa faixa é só de áudio', { description: 'Solte vídeos e imagens na faixa Mídia ou Sobreposição.' })
       return
     }
-    if (lane === 'overlay') return addOverlay(asset, t)
+    if (lane === 'overlay') return addOverlay(asset, t * scale <= 8 ? 0 : t)
     addSceneAt(asset, insertIndexAt(t))
   }
 

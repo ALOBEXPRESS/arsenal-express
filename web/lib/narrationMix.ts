@@ -4,6 +4,6 @@ export function sceneMixVolume(time:number, sceneStart:number, volume:number|und
  const segment=narration.find(n=>time>=n.start-epsilon && time<n.start+n.duration-epsilon)
  if(!segment)return ceiling
  const voice=Math.max(0,Math.min(1,segment.volume??1))
- const duck=intervals ? (intervals.some(v=>time-sceneStart>=v.start-epsilon && time-sceneStart<v.end-epsilon)?0:1) : 0.125
+ const duck = volume === undefined || !intervals || intervals.some(v => time-sceneStart >= v.start-epsilon && time-sceneStart < v.end-epsilon) ? 0 : 1
  return ceiling * (duck * voice + (1 - voice))
 }

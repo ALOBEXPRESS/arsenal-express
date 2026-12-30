@@ -102,14 +102,28 @@ export function NarrationButton({ onGenerated, projectId, sequenceId, tracks, ti
         const transcripts = new Map<string, Awaited<ReturnType<typeof transcribeAsset>>>()
         for (const source of captionText ? [] : sources) {
           signal.throwIfAborted()
-          const transcript = transcripts.get(source.assetId) ?? await transcribeAsset(source.assetId)
+          const transcript = transcripts.get(source.assetId) ?? await transcribeAsset(source.assetId).catch(cause => {
+            if (purpose === 'music' && cause instanceof Error && /24\s*MB/i.test(cause.message)) return null
+            throw cause
+          })
+          if (!transcript) break
           transcripts.set(source.assetId, transcript)
           cues.push(...captionCues(transcript.segments, source, end))
         }
         const transcript = captionText || cues.sort((a, b) => a.start - b.start).map(c => c.text).join(' ')
-        if (!transcript.trim()) throw Error('Nenhuma fala encontrada para sugerir o encerramento.')
+        if (!transcript.trim() && purpose === 'music') {
+          const context = timeline.map(item => item.scene.narration_text?.trim()).filter(Boolean).join(' ')
+          if (!context || !timeline.some(item => (item.scene.narration_text?.trim().length ?? 0) > 12)) {
+            saveMusicPrompt('Trilha instrumental original para novela dramática, sem voz. Piano delicado e cordas suaves, andamento moderado, tensão crescente e final discreto. Deixe espaço para os diálogos.')
+            setError('Sugestão geral para novela. Edite a descrição para combinar com as cenas.')
+            return
+          }
+          setProgress('Usando as descrições das cenas…')
+        }
+        const story = transcript || (purpose === 'music' ? timeline.map(item => item.scene.narration_text).join(' ') : '')
+        if (!story.trim()) throw Error('Nenhuma fala encontrada para sugerir o encerramento.')
         setProgress(purpose === 'music' ? 'Sugerindo trilha…' : 'Escrevendo a situação final…')
-        const response = await fetch('/api/narration/finale', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ purpose, transcript, duration: purpose === 'music' ? seconds : last.duration }), signal })
+        const response = await fetch('/api/narration/finale', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ purpose, transcript: story.slice(0, 90000), duration: purpose === 'music' ? seconds : last.duration }), signal })
         const data = await readApiJson(response, 'Não foi possível preparar a sugestão')
         text = String(data.text)
         suggestions.current.set(key, text)

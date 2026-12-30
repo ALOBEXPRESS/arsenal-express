@@ -44,7 +44,7 @@ import {
   type AnimationId,
   type TransitionId,
 } from '@/lib/sync/presets'
-import { CLIP_VOLUME_UNDER_NARRATION } from '@/components/preview/VideoPreview'
+
 import type { Asset, NarrationSegment, Scene } from '@/types/project'
 import { cn } from '@/lib/utils'
 import { ADJUST_FIELDS, LOOKS, LOOK_BY_ID, ZERO_ADJUST, adjustStyle, matchesLook } from '@/lib/sync/adjust'
@@ -239,7 +239,7 @@ function InspectorSingle({ projectId, scenes, assets, narrationTrack, tracks, on
     const setAssetSpeed = (speed: number | null) => changeSpeed(affectedScenes.map(item => item.scene.id), speed)
     const firstScene = affectedScenes[0].scene
     const firstProps = sceneProps(firstScene)
-    const defaultVolume = narrationTrack.length ? CLIP_VOLUME_UNDER_NARRATION : 1
+    const defaultVolume = 1
     
     // Bulk update all affected scenes
     const setBulk = (patch: Record<string, unknown>) => {
@@ -364,7 +364,7 @@ function InspectorSingle({ projectId, scenes, assets, narrationTrack, tracks, on
     }
     const consumed = (item.duration - (hold?.duration ?? 0)) * item.rate
     const clipLen = item.videoAsset?.duration || 0
-    const defaultVolume = narrationTrack.length ? CLIP_VOLUME_UNDER_NARRATION : 1
+    const defaultVolume = 1
 
     return (
       <div className="flex h-full flex-col">
@@ -414,7 +414,7 @@ function InspectorSingle({ projectId, scenes, assets, narrationTrack, tracks, on
                 format={pct}
                 onChange={(v) => setMeta({ volume: Math.round(v * 100) / 100 })}
                 onReset={props.volume !== undefined ? () => setMeta({ volume: null }) : undefined}
-                hint={props.volume === undefined && narrationTrack.length ? 'Padrão: baixo até concluir a análise das falas.' : scene.metadata?.speech_mute_analysis ? 'Falas silenciadas automaticamente; ambiente preservado nas pausas.' : undefined}
+                hint={props.volume === undefined && narrationTrack.length ? 'Áudio original silenciado nos trechos com narração.' : scene.metadata?.speech_mute_analysis ? 'Falas silenciadas automaticamente; ambiente preservado nas pausas.' : undefined}
               />
             </Group>
           )}
@@ -578,6 +578,35 @@ function InspectorSingle({ projectId, scenes, assets, narrationTrack, tracks, on
           onDelete={remove}
         />
         <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 py-4">
+          {o.kind !== 'text' && <Group title="Predefinições">
+            <div className="flex flex-col gap-2">
+              <button type="button" className="rounded border border-border p-2 text-xs" onClick={() => {
+                const { opacity, x, y, scale, brightness, contrast, saturation, blend_mode, animation_loop, animation_duration, start, duration } = o
+                try {
+                  localStorage.setItem('arsenal.overlayPreset.v1', JSON.stringify({
+                    opacity, x, y, scale, brightness, contrast, saturation, blend_mode, animation_loop, animation_duration, start, duration,
+                  }))
+                  window.alert('Predefinição salva neste navegador.')
+                } catch {
+                  window.alert('Não foi possível salvar a predefinição.')
+                }
+              }}>Salvar predefinição</button>
+              <button type="button" className="rounded border border-border p-2 text-xs" onClick={() => {
+                try {
+                  const saved = localStorage.getItem('arsenal.overlayPreset.v1')
+                  if (!saved) return window.alert('Salve uma predefinição primeiro.')
+                  const { opacity, x, y, scale, brightness, contrast, saturation, blend_mode, animation_loop, animation_duration, start, duration } = JSON.parse(saved)
+                  if (![opacity, x, y, scale, start, duration].every(Number.isFinite) || start < 0 || duration <= 0) throw new Error()
+                  set({
+                    opacity, x, y, scale, brightness, contrast, saturation, blend_mode, animation_loop, animation_duration,
+                    start, duration: maxDur ? Math.min(duration, maxDur) : duration,
+                  })
+                } catch {
+                  window.alert('Não foi possível carregar a predefinição.')
+                }
+              }}>Carregar predefinição</button>
+            </div>
+          </Group>}
           {o.kind === 'text' ? (
             <>
               <Group title="Conteúdo">

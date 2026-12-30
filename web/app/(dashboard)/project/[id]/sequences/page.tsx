@@ -1,4 +1,5 @@
 "use client"
+import { SequenceCover } from '@/components/editor/SequenceCover'
 import { animateArrival } from '@/lib/editor/arrivalMotion'
 import {use,useState} from 'react'
 import Link from 'next/link'
@@ -17,7 +18,7 @@ import {confirmDialog} from '@/components/ui/confirm'
 import type {Subproject} from '@/types/project'
 export default function SequencesPage({params}:{params:Promise<{id:string}>}){
  const {id}=use(params),router=useRouter(),cache=useQueryClient(),{data:project,isLoading,error}=useProject(id),{data:scenes=[],isLoading:loadingScenes,error:scenesError}=useScenes(id)
- const {data:assets=[],isSuccess:assetsReady}=useAssets(id)
+ const {data:assets=[],isSuccess:assetsReady,isPending:assetsPending}=useAssets(id)
  const assetsById=new Map(assets.map(asset=>[asset.id,asset]))
  const [deleting,setDeleting]=useState<string|null>(null)
  const [name,setName]=useState(''),[busy,setBusy]=useState(false),[query,setQuery]=useState('')
@@ -62,7 +63,7 @@ export default function SequencesPage({params}:{params:Promise<{id:string}>}){
  const unavailableCount=assetsReady&&!loadingScenes&&!scenesError
    ? [...referenced].filter(assetId=>!assetId.startsWith('sfx:')&&!assetsById.get(assetId)?.url).length
    : 0
- const thumbnails=sequenceScenes.map(scene=>assetsById.get(scene.video_asset_id||scene.image_asset_id||'')?.metadata?.thumbnail).filter((thumb):thumb is string=>typeof thumb==='string'&&!!thumb).slice(0,3);return <article key={s.id} className="relative"><Link href={`/project/${id}?sequence=${encodeURIComponent(s.id)}`} className="group block h-full rounded-xl border border-border bg-surface-1 p-5 transition-colors hover:border-primary/60"><div className="mb-7 flex items-center justify-between"><span className="font-mono text-xs text-primary">SEQUÊNCIA {String(i+1).padStart(2,'0')}</span><ArrowUpRight className="mr-8 h-5 w-5 text-muted-foreground group-hover:text-primary"/></div><div className="mb-3 flex h-28 gap-1 overflow-hidden rounded-lg bg-surface-0">{thumbnails.length?thumbnails.map((thumb,j)=><img key={j} src={thumb} alt="" className="h-full min-w-0 flex-1 object-cover"/>):<Film className="m-auto h-6 w-6 text-track-video"/>}</div><h3 className="font-display text-lg font-bold">{s.name}</h3><p className="mt-2 text-xs text-muted-foreground">{count} cenas · {s.narration_track.length} trechos de narração</p>{unavailableCount>0&&<p className="mt-3 inline-flex items-center gap-2 rounded-md bg-amber-500/10 px-2 py-1 text-xs font-medium text-amber-400">
+ return <article key={s.id} className="relative"><Link href={`/project/${id}?sequence=${encodeURIComponent(s.id)}`} className="group block h-full rounded-xl border border-border bg-surface-1 p-5 transition-colors hover:border-primary/60"><div className="mb-7 flex items-center justify-between"><span className="font-mono text-xs text-primary">SEQUÊNCIA {String(i+1).padStart(2,'0')}</span><ArrowUpRight className="mr-8 h-5 w-5 text-muted-foreground group-hover:text-primary"/></div><SequenceCover scenes={sequenceScenes} assets={assetsById} pending={assetsPending} scenesPending={loadingScenes}/><h3 className="font-display text-lg font-bold">{s.name}</h3><p className="mt-2 text-xs text-muted-foreground">{count} cenas · {s.narration_track.length} trechos de narração</p>{unavailableCount>0&&<p className="mt-3 inline-flex items-center gap-2 rounded-md bg-amber-500/10 px-2 py-1 text-xs font-medium text-amber-400">
    <TriangleAlert className="h-4 w-4 shrink-0" aria-hidden="true"/>
    {unavailableCount===1?'1 mídia indisponível':`${unavailableCount} mídias indisponíveis`}
  </p>}<div className="mt-5 flex gap-1" aria-hidden>{Array.from({length:Math.min(12,Math.max(1,count))},(_,j)=><span key={j} className="h-2 flex-1 rounded-sm bg-track-video/60"/>)}</div></Link><button type="button" disabled={!!deleting||busy||loadingScenes||!!scenesError} aria-label={`Excluir sequência ${s.name}`} title="Excluir sequência" onClick={()=>void remove(s)} className="absolute right-4 top-4 rounded-md p-2 text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-50"><Trash2 className="h-4 w-4"/></button></article>})}</div>

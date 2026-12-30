@@ -147,6 +147,29 @@ export function AssetLibrary({ onPreviewMedia, dynamicImport, showUpload, setSho
     }
   }
 
+  const insertFirstVideo = async (asset: Asset) => {
+    if (!sequenceId) return
+    const current = cache.getQueryData<Scene[]>(['scenes', projectId])
+    if (!current || scenesOf(current, sequenceId).length) return
+    const duration = asset.duration ?? asset.duration_seconds
+    if (!duration || !Number.isFinite(duration) || duration <= 0) {
+      toast.info('Clipe salvo. Confira a duração antes de inseri-lo na timeline.')
+      return
+    }
+    try {
+      await insertScene.mutateAsync({
+        projectId, scenes: [], index: 0,
+        input: {
+          narration_text: '', media_type: 'video_clip', video_asset_id: asset.id,
+          audio_duration: duration, animation_type: 'none', transition_in: 'cut',
+          metadata: { sub: sequenceId, video_filename: asset.filename, clip_duration: duration },
+        },
+      })
+    } catch {
+      toast.error('Clipe salvo na biblioteca. Arraste-o para Mídia para criar a cena.')
+    }
+  }
+
   const fitClipIntoTimeline = async (asset: Asset) => {
     if (!sequenceId || insertMediaScene.isPending) return
     const sequenceScenes = scenesOf(scenes, sequenceId)
@@ -167,7 +190,7 @@ export function AssetLibrary({ onPreviewMedia, dynamicImport, showUpload, setSho
           animation_type: 'none',
           transition_in: 'cut',
           generated_in_flow: false,
-          metadata: { sub: sequenceId, video_filename: asset.filename, clip_duration: asset.duration, volume: 0 },
+          metadata: { sub: sequenceId, video_filename: asset.filename, clip_duration: asset.duration },
         },
       })
       onPreviewMedia?.(null)
@@ -295,6 +318,7 @@ export function AssetLibrary({ onPreviewMedia, dynamicImport, showUpload, setSho
           const asset=await uploadAsset.mutateAsync({project_id:projectId,type,file,signal:controller.signal,sequenceId})
           if(controller.signal.aborted)return
           imported++
+          if (type === 'video') await insertFirstVideo(asset)
           if(type==='audio'&&isNarrationFilename(file.name)){
             const duration=asset.duration??(asset as Asset&{duration_seconds?:number}).duration_seconds
             if(duration&&duration>0)onNarrationAsset?.({...asset,type:'audio',duration,is_narration:true})
@@ -419,6 +443,7 @@ export function AssetLibrary({ onPreviewMedia, dynamicImport, showUpload, setSho
                 onVideoSequence={onVideoSequence}
                 onUpload={async (file, mediaType, signal, archiveSequence, replaceNarration) => {
                   const asset = await uploadAsset.mutateAsync({ project_id: projectId, type: mediaType, file, signal, narration: replaceNarration || undefined, deferRefresh: !!archiveSequence || showUpload === 'image', sequenceId: archiveSequence || sequenceId })
+                  if (!archiveSequence && mediaType === 'video') await insertFirstVideo(asset)
                   if (archiveSequence && mediaType === 'video') {
                     const scenes = scenesOf(cache.getQueryData<Scene[]>(['scenes', projectId]) || [], archiveSequence)
                     await insertScene.mutateAsync({ projectId, scenes, index: scenes.length, input: {

@@ -115,8 +115,11 @@ export function useUploadAsset() {
 
       const initResponse = await fetch('/api/media/uploads', { signal, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ projectId: project_id, size: file.size, contentType: file.type || 'application/octet-stream' }) })
       const upload = await readApiJson(initResponse, 'Falha ao preparar o envio da mídia')
-      const put = await fetch(upload.url, { signal, method: 'PUT', headers: { 'Content-Type': file.type || 'application/octet-stream' }, body: file })
-      if (!put.ok) throw new Error('Falha ao enviar arquivo ao armazenamento.')
+      const sending = (async () => {
+        const put = await fetch(upload.url, { signal, method: 'PUT', headers: { 'Content-Type': file.type || 'application/octet-stream' }, body: file })
+        if (!put.ok) throw new Error('Falha ao enviar arquivo ao armazenamento.')
+      })()
+      void sending.catch(() => undefined)
 
       // Get file metadata (duration for video/audio, thumbnails)
       let duration_seconds: number | undefined
@@ -143,6 +146,7 @@ export function useUploadAsset() {
         }
       }
 
+      await sending
       // Create asset record in database
       // Map 'asset' type to appropriate database kind (video/audio/image)
       let dbKind: 'video' | 'audio' | 'image' = type as 'video' | 'audio' | 'image'
@@ -163,10 +167,15 @@ export function useUploadAsset() {
         metadata: { sequence_id: sequenceId, library_project_id: project_id, is_narration: type === 'audio' && (narration ?? isNarrationFilename(file.name)), mime_type: file.type, thumbnail, last_modified: file.lastModified, ...(dims || {}), original_type: type === 'asset' ? 'asset' : undefined }
       } }) })
       const asset = await readApiJson(complete, 'Falha ao registrar a mídia')
-      return asset as Asset
+      const url = asset.metadata?.storage_provider === 'r2'
+        ? await loadR2Urls([asset.id], signal).then(urls => urls.get(asset.id)).catch(() => undefined)
+        : asset.url
+      return { ...asset, type, url: url || '', duration: asset.duration_seconds ?? duration_seconds } as Asset
     },
     onSuccess: (data, input) => {
       if (input.deferRefresh) return
+      if (data.url) queryClient.setQueryData<Asset[]>(['assets', input.project_id], old =>
+        old?.some(item => item.id === data.id) ? old : [data, ...(old ?? [])])
       markArrival('asset', data.id)
       queryClient.invalidateQueries({ queryKey: ['assets'] })
     },
