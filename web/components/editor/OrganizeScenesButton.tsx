@@ -56,6 +56,30 @@ export async function frameInCut(item: TimedScene, source?: string): Promise<str
   })
 }
 
+function ProposalPlayer({ items, start, onClose }: { items: TimedScene[]; start: number; onClose: () => void }) {
+  const [index, setIndex] = useState(start)
+  const [failure, setFailure] = useState(false)
+  const item = items[index]
+  const finish = () => index + 1 < items.length ? setIndex(index + 1) : onClose()
+  useEffect(() => {
+    if (!item?.imageAsset || failure) return
+    const timer = window.setTimeout(() => index + 1 < items.length ? setIndex(index + 1) : onClose(), item.duration * 1000)
+    return () => window.clearTimeout(timer)
+  }, [index, item, items.length, failure, onClose])
+  if (!item) return null
+  return <div className="space-y-2">
+    <div className="flex items-center justify-between">Prévia · Cena {index + 1} de {items.length}
+      <Button variant="outline" size="sm" onClick={onClose}>Parar prévia</Button></div>
+    {failure ? <p role="alert">Não foi possível reproduzir a mídia desta cena.</p> : item.imageAsset
+      ? <img src={item.imageAsset.url} alt={'Cena ' + (index + 1)} className="h-52 w-full object-contain" onError={() => setFailure(true)} />
+      : <video key={item.scene.id} src={item.videoAsset?.url} autoPlay controls playsInline className="h-52 w-full bg-black"
+          onLoadedMetadata={event => { event.currentTarget.currentTime = item.trim; event.currentTarget.playbackRate = item.rate }}
+          onTimeUpdate={event => { if (event.currentTarget.currentTime >= item.trim + item.duration * item.rate) finish() }}
+          onEnded={finish} onError={() => setFailure(true)} />}
+  </div>
+}
+
+
 export function OrganizeScenesButton({ timeline, tracks, disabled, onReorder }: {
   timeline: TimedScene[]
   tracks: Tracks
@@ -66,6 +90,7 @@ export function OrganizeScenesButton({ timeline, tracks, disabled, onReorder }: 
   const [progress, setProgress] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [playing, setPlaying] = useState<number | null>(null)
   const [preview, setPreview] = useState<{ plan: Proposal; evidence: Evidence[]; signature: string; failed: number }>()
   const [undo, setUndo] = useState<{ before: string[]; after: string[] }>()
   const running = useRef(false)
@@ -141,6 +166,7 @@ export function OrganizeScenesButton({ timeline, tracks, disabled, onReorder }: 
   }
 
   function move(index: number, delta: number) {
+    setPlaying(null)
     setPreview(previous => {
       if (!previous) return previous
       const order = [...previous.plan.order]
@@ -173,12 +199,12 @@ export function OrganizeScenesButton({ timeline, tracks, disabled, onReorder }: 
 
   return <>
     <Button variant="outline" size="sm" disabled={disabled || order.length < 2 || order.length > 60}
-      onClick={() => { setOpen(true); if (!preview || stale) void analyze() }}>
+      onClick={() => { setPlaying(null); setOpen(true); if (!preview || stale) void analyze() }}>
       Organizar Cenas (IA)
     </Button>
     {undo && sameOrder(order, undo.after) && <Button variant="ghost" size="sm" disabled={disabled || saving}
       onClick={() => void apply(undo.before, true)}>Desfazer organização</Button>}
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={value => { setOpen(value); setPlaying(null) }}>
       <DialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Organizar Cenas (IA)</DialogTitle>
@@ -190,9 +216,12 @@ export function OrganizeScenesButton({ timeline, tracks, disabled, onReorder }: 
           <p className="text-sm">Justificativa da IA · {preview.plan.summary}</p>
           {preview.failed > 0 && <p className="text-muted-foreground">Houve {preview.failed} trechos sem transcrição disponível. Confira os encaixes pela imagem.</p>}
           {stale && <p role="alert">A sequência mudou. Gere outra proposta antes de aplicar.</p>}
+          {playing !== null && !stale && <ProposalPlayer key={playing} items={preview.plan.order.flatMap(id => timeline.filter(t => t.scene.id === id))} start={playing} onClose={() => setPlaying(null)} />}
+          <Button variant="outline" disabled={stale} onClick={() => setPlaying(0)}>Reproduzir proposta</Button>
           <ol className="max-h-[45vh] space-y-2 overflow-y-auto">
             {resolveSceneOrder(preview.evidence, preview.plan.order).map((item, index) => (
               <li key={item.id} className="flex items-center gap-3 rounded border border-border p-2">
+                <Button variant="outline" size="sm" disabled={stale} aria-label={"Reproduzir cena " + (index + 1)} onClick={() => setPlaying(index)}>▶</Button>
                 {item.frame && <img src={item.frame} alt="" className="h-12 w-16 shrink-0 rounded object-cover" />}
                 <div className="min-w-0 flex-1">
                   <p className="break-all text-sm">{index + 1}. {item.name}</p>
