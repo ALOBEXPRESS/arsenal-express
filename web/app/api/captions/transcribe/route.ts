@@ -37,12 +37,32 @@ export async function POST(request:Request){
  else{const {data,error}=await client.storage.from('media').createSignedUrl(asset.storage_path,300);if(error||!data)throw Error('Não foi possível abrir o arquivo.');url=data.signedUrl}
  const media=await fetch(url,{signal:AbortSignal.timeout(20000)})
  if(!media.ok||!media.body)throw Error('Não foi possível baixar o áudio.')
+ let audioFile: Blob
+ let filename = asset.filename
+ if (asset.kind === 'video' && (Number(media.headers.get('content-length')) > MAX || !media.headers.get('content-length'))) {
+   await media.body.cancel()
+   const { Input, UrlSource, ALL_FORMATS, Output, BufferTarget, Mp4OutputFormat, Conversion } = await import('mediabunny')
+   const inputMedia = new Input({ source: new UrlSource(url, { maxCacheSize: 8 * 1024 * 1024 }), formats: ALL_FORMATS })
+   try {
+     const target = new BufferTarget()
+     target.onwrite = (_, end) => { if (end > MAX) throw Error('Arquivo maior que 24 MB mesmo após extrair o áudio.') }
+     const output = new Output({ format: new Mp4OutputFormat({fastStart:false}), target })
+     const conversion = await Conversion.init({ input: inputMedia, output, tracks:'primary', video:{discard:true}, copy:{mode:'forced'} })
+     if (!conversion.isValid) throw Error('Faixa de áudio incompatível.')
+     await conversion.execute()
+     if (!target.buffer?.byteLength || target.buffer.byteLength > MAX) throw Error('Arquivo maior que 24 MB após extrair o áudio.')
+     audioFile = new Blob([target.buffer], {type:'audio/mp4'})
+     filename = 'audio.m4a'
+   } finally { inputMedia.dispose() }
+ } else {
  const reader=media.body.getReader(),chunks:Uint8Array[]=[];let size=0
  while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>MAX){await reader.cancel();throw Error('Arquivo maior que 24 MB. Importe a narração em MP3 para gerar legendas.')}chunks.push(value)}
  if(!size)throw Error('Arquivo de áudio vazio.')
  const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length}
+ audioFile = new Blob([bytes],{type:media.headers.get('content-type')||'application/octet-stream'})
+ }
  // Omit language so Whisper detects the spoken language independently for each asset.
- const form=new FormData();form.append('model','whisper-1');form.append('response_format','verbose_json');form.append('temperature','0');form.append('timestamp_granularities[]','word');form.append('timestamp_granularities[]','segment');form.append('file',new Blob([bytes],{type:media.headers.get('content-type')||'application/octet-stream'}),asset.filename)
+ const form=new FormData();form.append('model','whisper-1');form.append('response_format','verbose_json');form.append('temperature','0');form.append('timestamp_granularities[]','word');form.append('timestamp_granularities[]','segment');form.append('file',audioFile,filename)
  if(input.data.language)form.append('language',input.data.language)
  const response=await fetch('https://api.openai.com/v1/audio/transcriptions',{method:'POST',headers:{Authorization:`Bearer ${key}`},body:form,signal:AbortSignal.timeout(45000)})
  if(!response.ok)return NextResponse.json({error:response.status===429?'Limite ou saldo da API OpenAI indisponível. Confira sua conta.':response.status===401?'A chave OpenAI configurada não foi aceita.':'Não foi possível transcrever este arquivo.'},{status:502})
