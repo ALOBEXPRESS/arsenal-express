@@ -503,7 +503,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                 />
                 </div>
                 {monitorTab === 'media' && previewMedia && <div className="flex min-h-0 flex-1 items-center justify-center bg-black">
-                  {previewMedia.type === 'audio' ? <audio key={previewMedia.id} src={previewMedia.url || undefined} controls autoPlay className="w-full" /> : <video key={previewMedia.id} src={previewMedia.url || undefined} controls autoPlay playsInline className="h-full w-full object-contain" />}
+                  {previewMedia.type === 'image' ? <img key={previewMedia.id} src={previewMedia.url || previewMedia.metadata?.thumbnail} alt={previewMedia.filename} className="h-full w-full object-contain" /> : previewMedia.type === 'audio' ? <audio key={previewMedia.id} src={previewMedia.url || undefined} controls autoPlay className="w-full" /> : <video key={previewMedia.id} src={previewMedia.url || undefined} controls autoPlay playsInline className="h-full w-full object-contain" />}
                 </div>}
               </div>
             </div>

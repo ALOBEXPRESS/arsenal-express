@@ -489,7 +489,7 @@ export function AssetLibrary({ onPreviewMedia, dynamicImport, showUpload, setSho
               <ContextMenu.Trigger asChild disabled={asset.type !== 'video'}>
               <div data-library-id={asset.id} className={cn('relative rounded-lg', selected.includes(asset.id) && 'ring-2 ring-brand-cyan')} onClickCapture={e => { if (selectionMode && !(e.target instanceof HTMLInputElement)) { e.preventDefault(); e.stopPropagation(); toggle(asset.id) } }}>
               {selectionMode && <input type="checkbox" aria-label={`Selecionar ${asset.filename}`} checked={selected.includes(asset.id)} onClick={e => e.stopPropagation()} onChange={() => toggle(asset.id)} className="absolute right-2 top-10 z-20 h-4 w-4 accent-primary" />}
-              <AssetCard asset={asset} onFavoriteStart={() => captureFavoriteLayout(asset)} onPreview={(a) => (onPreviewMedia ? onPreviewMedia(a) : setPreviewId(a.id))} onDelete={(a) => { if (a.id === previewId) setPreviewId(null); onPreviewMedia?.(null); deleteAsset.mutate(a) }} onSelect={(a) => { if (a.type === 'video') { if (onPreviewMedia) onPreviewMedia(a); else setPreviewId(a.id) }; onSelectAsset?.(a) }} />
+              <AssetCard asset={asset} onFavoriteStart={() => captureFavoriteLayout(asset)} onPreview={(a) => (onPreviewMedia ? onPreviewMedia(a) : setPreviewId(a.id))} onDelete={(a) => { if (a.id === previewId) setPreviewId(null); onPreviewMedia?.(null); deleteAsset.mutate(a) }} onSelect={(a) => { if (a.type === 'video' || a.type === 'image') { if (onPreviewMedia) onPreviewMedia(a); else setPreviewId(a.id) }; onSelectAsset?.(a) }} />
               </div>
               </ContextMenu.Trigger>
               {asset.type === 'video' && <ContextMenu.Portal>
