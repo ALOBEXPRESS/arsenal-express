@@ -1412,7 +1412,7 @@ export function Timeline({
     if (activeSceneIndex === undefined) return null
     // Find the scene under the playhead
     const scene = timeline.find((t) => activeSceneIndex >= t.start && activeSceneIndex < t.start + t.duration)
-    return scene && scene.videoAsset ? scene.scene : null
+    return scene?.scene ?? null
   }, [timeline, activeSceneIndex])
 
   const splitAt = useCallback(async (activeSceneIndex: number | undefined, clicked?: TimedScene) => {
@@ -1458,7 +1458,7 @@ export function Timeline({
     console.log('[Cut] Selected scene:', scene)
     
     if (!scene) {
-      toast.info('Nenhuma cena no playhead', { description: 'Posicione o playhead sobre uma cena de vídeo para cortar.' })
+      toast.info('Nenhuma cena no playhead', { description: 'Posicione o playhead sobre uma cena de imagem ou vídeo para cortar.' })
       return
     }
     
@@ -1482,7 +1482,7 @@ export function Timeline({
       console.log('[Cut] Cutting scene', scene.id, 'at', splitPoint, 'seconds')
       
       const sourceEnd = Math.min(timedScene.videoAsset?.duration || Infinity, Number(scene.metadata?.trim_end) || Infinity)
-      if (timedScene.trim + motionTime(timedScene, splitPoint) * timedScene.rate >= sourceEnd) {
+      if (timedScene.scene.video_asset_id && timedScene.trim + motionTime(timedScene, splitPoint) * timedScene.rate >= sourceEnd) {
         toast.info('Não é possível dividir após o fim do vídeo original.')
         return
       }
@@ -2508,7 +2508,10 @@ export function Timeline({
                       dragging={draggedScene === item.index}
                       onSelect={(clientX) => {
                         select({ kind: 'scene', id: item.scene.id })
-                        onSeek(clientX !== undefined ? timeAt(clientX) : item.start)
+                        const cursor = usePlayhead.getState().time
+                        if (cursor < item.start || cursor >= item.start + item.duration) {
+                          onSeek(clientX !== undefined ? timeAt(clientX) : item.start)
+                        }
                       }}
                       onEdit={() => onEditScene?.(item.scene)}
                       onDelete={() => void removeScene(item.scene, item.index)}

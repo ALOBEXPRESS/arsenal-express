@@ -168,7 +168,7 @@ export function useReorderScenes() {
 }
 
 /** Inserts a scene at local `index` of a subproject (e.g. media dropped between two clips) */
-export function useInsertScene(appendBatch = false) {
+export function useInsertScene(appendBatch = false, deferRefresh = false) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async ({
@@ -207,6 +207,7 @@ export function useInsertScene(appendBatch = false) {
       return created
     },
     onSettled: (created, error, { projectId }) => {
+      if (deferRefresh) return
       if (appendBatch && created && !error) {
         queryClient.setQueryData<Scene[]>(['scenes', projectId], old =>
           old?.some(scene => scene.id === created.id) ? old : [...(old || []), created])
@@ -220,7 +221,7 @@ export function useInsertScene(appendBatch = false) {
 /** Split without replacing other rows: insert the tail first, then shorten the original. */
 export function useSplitScene() {
   const queryClient = useQueryClient()
-  const insert = useInsertScene()
+  const insert = useInsertScene(false, true)
   return useMutation({
     mutationFn: async ({ projectId, scenes, scene, index, point, duration, trim, rate }: {
       projectId: string; scenes: Scene[]; scene: Scene; index: number
