@@ -52,6 +52,7 @@ import { useDragAsset, ASSET_MIME } from '@/lib/stores/drag'
 import { useSelection } from '@/lib/stores/selection'
 import type { AdjustClip, Asset, AudioClip, NarrationSegment, OverlayClip, Scene, Subproject } from '@/types/project'
 import { splitAudioClip } from '@/lib/sync/splitAudio'
+import { relayNarration } from '@/lib/subprojects'
 import { splitSceneData } from '@/lib/sync/splitScene'
 import { LOOK_BY_ID, matchesLook } from '@/lib/sync/adjust'
 import { cn } from '@/lib/utils'
@@ -834,7 +835,7 @@ export function Timeline({
   const [audioSnapGuide, setAudioSnapGuide] = useState<number | null>(null)
 
   // Undo/Redo history for cuts
-  const [cutHistory, setCutHistory] = useState<Array<{ restoreAssembly?: (redo:boolean)=>Promise<void>; sceneId: string; beforeDuration: number; afterDuration: number; beforeTrim: number; afterTrim: number; narrationSplit?: { before: NarrationSegment[]; after: NarrationSegment[] }; audioSplit?: { original: AudioClip; parts: [AudioClip, AudioClip] }; split?: { original: Scene; right: Scene; rate: number }; sceneEdit?: { before: Partial<Scene>; after: Partial<Scene> }; sceneEdits?: ScenePropertyEdit[]; crop?: { id: string; before: Partial<OverlayClip>; after: Partial<OverlayClip> }; deletion?: { scene: Scene; index: number; previousId?: string; nextId?: string } }>>([])
+  const [cutHistory, setCutHistory] = useState<Array<{ restoreAssembly?: (redo:boolean)=>Promise<void>; sceneId: string; beforeDuration: number; afterDuration: number; beforeTrim: number; afterTrim: number; narrationEdit?: { before: NarrationSegment[]; after: NarrationSegment[] }; removedAudio?: AudioClip; audioSplit?: { original: AudioClip; parts: [AudioClip, AudioClip] }; split?: { original: Scene; right: Scene; rate: number }; sceneEdit?: { before: Partial<Scene>; after: Partial<Scene> }; sceneEdits?: ScenePropertyEdit[]; crop?: { id: string; before: Partial<OverlayClip>; after: Partial<OverlayClip> }; deletion?: { scene: Scene; index: number; previousId?: string; nextId?: string } }>>([])
   const [cutHistoryIndex, setCutHistoryIndex] = useState(-1)
   useEffect(() => {
     setCutHistory([])
@@ -1166,21 +1167,29 @@ export function Timeline({
       return
     }
     if (selection.kind === 'overlay') tracks.removeOverlay(selection.id)
-    else if (selection.kind === 'audio') tracks.removeAudio(selection.id)
+    else if (selection.kind === 'audio') {
+      const clip = tracks.audioClips.find(c => c.id === selection.id)
+      if (!clip) return
+      tracks.removeAudio(clip.id)
+      const history = cutHistory.slice(0, cutHistoryIndex + 1)
+      history.push({ sceneId: clip.id, beforeDuration: clip.duration, afterDuration: 0, beforeTrim: 0, afterTrim: 0, removedAudio: clip })
+      setCutHistory(history)
+      setCutHistoryIndex(history.length - 1)
+    }
     else if (selection.kind === 'adjust') tracks.removeAdjust(selection.id)
     else if (selection.kind === 'narration') {
-      const seg = narrationTrack[Number(selection.id)]
-      const name = seg ? assetById.get(seg.asset_id)?.filename : undefined
-      void confirmDialog({
-        title: `Tirar ${name ? `“${name}”` : 'esse áudio'} da narração?`,
-        description: 'Os próximos áudios andam pra trás. As cenas não mudam — use “Juntar com áudio” pra ressincronizar.',
-        confirmLabel: 'Tirar da narração',
-        tone: 'danger',
-      }).then((ok) => {
-        if (!ok) return
-        tracks.removeNarration(Number(selection.id))
-        select(null)
-      })
+      const index = Number(selection.id)
+      const segment = narrationTrack[index]
+      if (!segment) return
+      const remaining = narrationTrack.filter((_, i) => i !== index)
+      const after = narrationTrack.some(n => n.scene_id) ? remaining : relayNarration(remaining)
+      tracks.replaceNarration(after)
+      const history = cutHistory.slice(0, cutHistoryIndex + 1)
+      history.push({ sceneId: 'narration', beforeDuration: segment.duration, afterDuration: 0, beforeTrim: 0, afterTrim: 0,
+        narrationEdit: { before: narrationTrack, after } })
+      setCutHistory(history)
+      setCutHistoryIndex(history.length - 1)
+      select(null)
       return
     } else {
       const item = timeline.find((t) => t.scene.id === selection.id)
@@ -1432,7 +1441,7 @@ export function Timeline({
       const after = narrationTrack.flatMap((n,i)=>i===index ? parts.map(({id,...part})=>part) : [n])
       tracks.replaceNarration(after)
       const history = cutHistory.slice(0,cutHistoryIndex+1)
-      history.push({sceneId:'narration',beforeDuration:original.duration,afterDuration:parts[0].duration,beforeTrim:0,afterTrim:0,narrationSplit:{before:narrationTrack,after}})
+      history.push({sceneId:'narration',beforeDuration:original.duration,afterDuration:parts[0].duration,beforeTrim:0,afterTrim:0,narrationEdit:{before:narrationTrack,after}})
       setCutHistory(history);setCutHistoryIndex(history.length-1);select({kind:'narration',id:String(index+1)});return
     }
     if (!clicked && selection?.kind === 'audio') {
@@ -1570,7 +1579,8 @@ export function Timeline({
       finally { restoringAssembly.current = false }
       return
     }
-    if (entry.narrationSplit) { tracks.replaceNarration(entry.narrationSplit.before); select(null); setCutHistoryIndex(cutHistoryIndex-1); return }
+    if (entry.narrationEdit) { tracks.replaceNarration(entry.narrationEdit.before); select(null); setCutHistoryIndex(cutHistoryIndex-1); return }
+    if (entry.removedAudio) { tracks.replaceAudioParts([entry.removedAudio.id], [entry.removedAudio]); setCutHistoryIndex(cutHistoryIndex - 1); return }
     if (entry.audioSplit) { tracks.replaceAudioParts(entry.audioSplit.parts.map(c => c.id), [entry.audioSplit.original]); select({kind:'audio',id:entry.audioSplit.original.id}); setCutHistoryIndex(cutHistoryIndex - 1); return }
     if (entry.sceneEdits) { for (const edit of entry.sceneEdits) patchScene(edit.id, edit.before); setCutHistoryIndex(cutHistoryIndex - 1); return }
     if (entry.sceneEdit) { patchScene(entry.sceneId, entry.sceneEdit.before); setCutHistoryIndex(cutHistoryIndex - 1); return }
@@ -1667,7 +1677,8 @@ export function Timeline({
       finally { restoringAssembly.current = false }
       return
     }
-    if (entry.narrationSplit) { tracks.replaceNarration(entry.narrationSplit.after); select(null); setCutHistoryIndex(nextIndex); return }
+    if (entry.narrationEdit) { tracks.replaceNarration(entry.narrationEdit.after); select(null); setCutHistoryIndex(nextIndex); return }
+    if (entry.removedAudio) { tracks.removeAudio(entry.removedAudio.id); select(null); setCutHistoryIndex(nextIndex); return }
     if (entry.audioSplit) { tracks.replaceAudioParts([entry.audioSplit.original.id], entry.audioSplit.parts); select({kind:'audio',id:entry.audioSplit.parts[1].id}); setCutHistoryIndex(nextIndex); return }
     if (entry.sceneEdits) { for (const edit of entry.sceneEdits) patchScene(edit.id, edit.after); setCutHistoryIndex(nextIndex); return }
     if (entry.sceneEdit) { patchScene(entry.sceneId, entry.sceneEdit.after); setCutHistoryIndex(nextIndex); return }

@@ -1053,8 +1053,7 @@ function InspectorSingle({ projectId, scenes, assets, narrationTrack, tracks, on
               variant="outline"
               className="w-full hover:border-destructive/60 hover:text-destructive"
               onClick={() => {
-                tracks.removeNarration(i)
-                select(null)
+                window.dispatchEvent(new CustomEvent('editor:edit', { detail: 'Excluir' }))
               }}
             >
               <Trash2 /> Tirar da narração
@@ -1080,8 +1079,7 @@ function InspectorSingle({ projectId, scenes, assets, narrationTrack, tracks, on
           visibilityTarget="áudio"
           onToggleVisibility={() => set({ muted: !c.muted })}
           onDelete={() => {
-            tracks.removeAudio(c.id)
-            select(null)
+            window.dispatchEvent(new CustomEvent('editor:edit', { detail: 'Excluir' }))
           }}
         />
         <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 py-4">
