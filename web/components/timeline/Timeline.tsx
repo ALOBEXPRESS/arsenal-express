@@ -205,6 +205,22 @@ interface ClipBlockProps {
 
 function ClipBlock({ loadingMedia, item, snapTo = [], pps, active, selected, dragging, onSelect, onEdit, onDelete, onReplaceImage, onFreeze, onExportAudio, exportingAudio, onDragStart, onDragEnd, onTrim }: ClipBlockProps) {
   const media: Asset | undefined = item.videoAsset || item.imageAsset
+  function paintStrip(event: React.SyntheticEvent<HTMLVideoElement>) {
+    const video = event.currentTarget
+    const canvas = video.nextElementSibling as HTMLCanvasElement
+    if (!video.videoWidth || !canvas.clientWidth || !canvas.clientHeight) return
+    canvas.width = canvas.clientWidth
+    canvas.height = canvas.clientHeight
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    const frameWidth = Math.max(1, Math.round(canvas.height * video.videoWidth / video.videoHeight))
+    const tileWidth = Math.min(canvas.width, frameWidth)
+    const sourceWidth = video.videoWidth * tileWidth / frameWidth
+    for (let x = 0; x < canvas.width; x += tileWidth) {
+      ctx.drawImage(video, (video.videoWidth - sourceWidth) / 2, 0, sourceWidth, video.videoHeight,
+        x, 0, tileWidth, canvas.height)
+    }
+  }
   const thumb = (media?.metadata?.thumbnail as string | undefined) || (item.imageAsset ? item.imageAsset.url : undefined)
   
   const [loaded, setLoaded] = useState<{url:string; ok:boolean} | null>(null)
@@ -338,15 +354,16 @@ function ClipBlock({ loadingMedia, item, snapTo = [], pps, active, selected, dra
           <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent" />
         </>
       ) : item.videoAsset?.url ? (
-        <video
-          key={item.videoAsset.url}
-          src={item.videoAsset.url.split('#')[0] + '#t=' + Math.max(0.001, item.trim)}
-          className="pointer-events-none absolute inset-0 h-full w-full object-contain object-left"
-          preload="metadata"
-          muted
-          playsInline
-          aria-hidden="true"
-        />
+        <div key={item.videoAsset.url + ':' + item.trim} className="pointer-events-none absolute inset-0 overflow-hidden">
+          <video
+            src={item.videoAsset.url.split('#')[0] + '#t=' + Math.max(0.001, item.trim)}
+            className="absolute inset-0 h-full w-full object-cover"
+            preload="metadata" muted playsInline aria-hidden="true"
+            onLoadedData={paintStrip} onSeeked={paintStrip}
+          />
+          <canvas aria-hidden="true" className="absolute inset-0 h-full w-full" />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-transparent to-transparent" />
+        </div>
       ) : (
         <div className="absolute inset-0 bg-gradient-to-br from-violet-900/30 via-blue-900/20 to-purple-900/30">
           <div className="absolute inset-0 flex items-center justify-center opacity-40">
